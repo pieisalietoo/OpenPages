@@ -28,7 +28,7 @@ describe('magnet tool + snap guides in UI', () => {
     const bar = wrapper.get('[data-op-toolbar="document"]')
     const toolIds = bar.findAll('[data-op-tool]').map((el) => el.attributes('data-op-tool'))
     expect(toolIds.at(-1)).toBe('page.setup')
-    expect(toolIds.slice(-3)).toEqual(['section.add', 'view.magnet', 'page.setup'])
+    expect(toolIds.slice(-4)).toEqual(['section.add', 'view.layers', 'view.magnet', 'page.setup'])
   })
 
   it('toggles magnet active state on the toolbar button', async () => {

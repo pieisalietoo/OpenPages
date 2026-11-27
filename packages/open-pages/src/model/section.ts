@@ -1,3 +1,5 @@
+import type { Page } from './document'
+import { layoutFlow, normalizeFlow } from './panel-flow'
 import { DEFAULT_RUNAROUND_MARGINS, DEFAULT_WRAP_OFFSET, type RunaroundMargins } from './runaround'
 import { sanitizePanelHtml, sanitizeTextHtml } from './sanitize-html'
 import type { TextFitMode } from './text-layout/fit'
@@ -17,6 +19,7 @@ export type SectionType =
 export type ImageFit = 'cover' | 'contain' | 'fill'
 export type PanelBorderStyle = 'ink' | 'double' | 'rounded'
 export type BalloonStyle = 'speech' | 'thought'
+export type BalloonShape = 'ellipse' | 'rounded' | 'cloud'
 export type TextAlign = 'left' | 'center' | 'right' | 'justify' | 'stretch'
 export type VerticalAlign = 'top' | 'middle' | 'bottom'
 
@@ -33,17 +36,17 @@ export interface SectionBase {
   /** Per-side inset/outset added to the section box when `runaround` is on. */
   runaroundMargins: RunaroundMargins
   groupId: string | null
+  /** Containing panel (Spec R3); `x` / `y` are then local to the panel's outer top-left. */
+  parentId: string | null
   backgroundColor: string
   color: string
   borderColor: string
   borderWidth: number
 }
 
-export interface TextSection extends SectionBase {
-  type: 'text'
+/** Content and typography shared by every text-like section (Spec R7). */
+export interface TextStyleFields {
   content: string
-  /** When true, content is rendered as pure HTML (no line-box engine); edit is source-only. */
-  htmlMode: boolean
   fontFamily: string
   fontSize: number
   fontBold: boolean
@@ -57,25 +60,22 @@ export interface TextSection extends SectionBase {
   verticalAlign: VerticalAlign
 }
 
-export interface HeadlineSection extends SectionBase {
+export interface TextSection extends SectionBase, TextStyleFields {
+  type: 'text'
+  /** When true, content is rendered as pure HTML (no line-box engine); edit is source-only. */
+  htmlMode: boolean
+}
+
+export interface HeadlineSection extends SectionBase, TextStyleFields {
   type: 'headline'
-  content: string
-  fontFamily: string
-  fontSize: number
-  fontBold: boolean
-  fontItalic: boolean
-  fontUnderline: boolean
-  fontStrike: boolean
-  columnCount: number
-  lineHeight: number
-  textFit: TextFitMode
-  textAlign: TextAlign
-  verticalAlign: VerticalAlign
 }
 
 export interface ImageSection extends SectionBase {
   type: 'image'
+  /** Typed URL or `{{binding}}`; `''` when `assetId` is set. */
   src: string
+  /** Document asset holding the image source (Spec R3); wins over `src` when it resolves. */
+  assetId: string | null
   alt: string
   fit: ImageFit
   /** Pan/zoom of image content inside the section box (A5). */
@@ -99,33 +99,30 @@ export interface RunaroundSection extends SectionBase {
   wrapOffset: number
 }
 
-export interface BalloonSection extends SectionBase {
+export interface BalloonSection extends SectionBase, TextStyleFields {
   type: 'balloon'
-  content: string
   balloonStyle: BalloonStyle
+  balloonShape: BalloonShape
   /** Tail tip X relative to section origin (px). */
   tailX: number
   /** Tail tip Y relative to section origin (px). */
   tailY: number
 }
 
-export interface PullQuoteSection extends SectionBase {
+export interface PullQuoteSection extends SectionBase, TextStyleFields {
   type: 'pull-quote'
-  content: string
 }
 
-export interface BylineSection extends SectionBase {
+export interface BylineSection extends SectionBase, TextStyleFields {
   type: 'byline'
-  content: string
 }
 
 export interface RuleSection extends SectionBase {
   type: 'rule'
 }
 
-export interface FolioSection extends SectionBase {
+export interface FolioSection extends SectionBase, TextStyleFields {
   type: 'folio'
-  content: string
 }
 
 export type Section =
@@ -140,7 +137,31 @@ export type Section =
   | RuleSection
   | FolioSection
 
+export type TextLikeType = 'text' | 'headline' | 'balloon' | 'pull-quote' | 'byline' | 'folio'
+export type TextLikeSection = Extract<Section, { type: TextLikeType }>
+
+const TEXT_LIKE_TYPES: ReadonlySet<string> = new Set<TextLikeType>([
+  'text',
+  'headline',
+  'balloon',
+  'pull-quote',
+  'byline',
+  'folio',
+])
+
+/** Sections laid out by the text engine (typography, line layout, in-place editing). */
+export function isTextLike(section: Section): section is TextLikeSection {
+  return TEXT_LIKE_TYPES.has(section.type)
+}
+
+/** Default balloon outline for a tail style (also used for documents saved before R7). */
+export function balloonShapeForStyle(style: BalloonStyle): BalloonShape {
+  return style === 'thought' ? 'cloud' : 'ellipse'
+}
+
 export interface AddTextSectionInput {
+  /** When given, `x` / `y` are local to that panel. */
+  parentId?: string | null
   x: number
   y: number
   width: number
@@ -150,6 +171,8 @@ export interface AddTextSectionInput {
 }
 
 export interface AddHeadlineSectionInput {
+  /** When given, `x` / `y` are local to that panel. */
+  parentId?: string | null
   x: number
   y: number
   width: number
@@ -158,6 +181,8 @@ export interface AddHeadlineSectionInput {
 }
 
 export interface AddImageSectionInput {
+  /** When given, `x` / `y` are local to that panel. */
+  parentId?: string | null
   x: number
   y: number
   width: number
@@ -178,6 +203,8 @@ export interface AddPanelSectionInput {
 }
 
 export interface AddRunaroundSectionInput {
+  /** When given, `x` / `y` are local to that panel. */
+  parentId?: string | null
   x: number
   y: number
   width: number
@@ -186,17 +213,23 @@ export interface AddRunaroundSectionInput {
 }
 
 export interface AddBalloonSectionInput {
+  /** When given, `x` / `y` are local to that panel. */
+  parentId?: string | null
   x: number
   y: number
   width: number
   height: number
   content: string
   balloonStyle: BalloonStyle
+  /** Defaults to the shape matching `balloonStyle`. */
+  balloonShape?: BalloonShape
   tailX: number
   tailY: number
 }
 
 export interface AddPullQuoteSectionInput {
+  /** When given, `x` / `y` are local to that panel. */
+  parentId?: string | null
   x: number
   y: number
   width: number
@@ -205,6 +238,8 @@ export interface AddPullQuoteSectionInput {
 }
 
 export interface AddBylineSectionInput {
+  /** When given, `x` / `y` are local to that panel. */
+  parentId?: string | null
   x: number
   y: number
   width: number
@@ -213,6 +248,8 @@ export interface AddBylineSectionInput {
 }
 
 export interface AddRuleSectionInput {
+  /** When given, `x` / `y` are local to that panel. */
+  parentId?: string | null
   x: number
   y: number
   width: number
@@ -220,6 +257,8 @@ export interface AddRuleSectionInput {
 }
 
 export interface AddFolioSectionInput {
+  /** When given, `x` / `y` are local to that panel. */
+  parentId?: string | null
   x: number
   y: number
   width: number
@@ -260,7 +299,7 @@ const DEFAULT_ADD_SIZE: Record<SectionType, { width: number; height: number; con
   'pull-quote': { width: 220, height: 72, content: 'Pull quote' },
   byline: { width: 180, height: 24, content: 'By Author' },
   rule: { width: 240, height: 4 },
-  folio: { width: 40, height: 20, content: '1' },
+  folio: { width: 40, height: 20, content: '{{page}}' },
 }
 
 /**
@@ -301,7 +340,7 @@ export function addSectionToPage(
         y,
         width,
         height,
-        src: options.src ?? 'https://picsum.photos/seed/openpages/480/320',
+        src: options.src ?? '',
         alt: options.alt ?? 'Image',
         fit: options.fit ?? 'cover',
       })
@@ -356,7 +395,7 @@ export function addSectionToPage(
         y,
         width,
         height,
-        content: options.content ?? defaults.content ?? '1',
+        content: options.content ?? defaults.content ?? '{{page}}',
       })
   }
 }
@@ -400,8 +439,71 @@ export const DEFAULT_HEADLINE_STYLE = {
   verticalAlign: 'top' as VerticalAlign,
 } as const
 
-function defaultChrome() {
+type TextStyleDefaults = Omit<TextStyleFields, 'content'>
+
+const B4_TEXT_BASE = {
+  fontUnderline: false,
+  fontStrike: false,
+  columnCount: 1,
+  textFit: 'none' as TextFitMode,
+} as const
+
+export const DEFAULT_BALLOON_STYLE: TextStyleDefaults = {
+  ...B4_TEXT_BASE,
+  fontFamily: "'Trebuchet MS', sans-serif",
+  fontSize: 14,
+  fontBold: false,
+  fontItalic: false,
+  lineHeight: 1.2,
+  textAlign: 'center',
+  verticalAlign: 'middle',
+}
+
+export const DEFAULT_PULL_QUOTE_STYLE: TextStyleDefaults = {
+  ...B4_TEXT_BASE,
+  fontFamily: 'Georgia, serif',
+  fontSize: 22,
+  fontBold: false,
+  fontItalic: true,
+  lineHeight: 1.25,
+  textAlign: 'center',
+  verticalAlign: 'middle',
+}
+
+export const DEFAULT_BYLINE_STYLE: TextStyleDefaults = {
+  ...B4_TEXT_BASE,
+  fontFamily: 'Arial, sans-serif',
+  fontSize: 12,
+  fontBold: true,
+  fontItalic: false,
+  lineHeight: 1.3,
+  textAlign: 'left',
+  verticalAlign: 'top',
+}
+
+export const DEFAULT_FOLIO_STYLE: TextStyleDefaults = {
+  ...B4_TEXT_BASE,
+  fontFamily: 'Arial, sans-serif',
+  fontSize: 11,
+  fontBold: false,
+  fontItalic: false,
+  lineHeight: 1.2,
+  textAlign: 'center',
+  verticalAlign: 'middle',
+}
+
+const TEXT_STYLE_DEFAULTS: Record<TextLikeType, TextStyleDefaults> = {
+  text: DEFAULT_TEXT_STYLE,
+  headline: DEFAULT_HEADLINE_STYLE,
+  balloon: DEFAULT_BALLOON_STYLE,
+  'pull-quote': DEFAULT_PULL_QUOTE_STYLE,
+  byline: DEFAULT_BYLINE_STYLE,
+  folio: DEFAULT_FOLIO_STYLE,
+}
+
+function defaultChrome(parentId: string | null = null) {
   return {
+    parentId,
     locked: false,
     hidden: false,
     runaround: false,
@@ -425,7 +527,7 @@ export function addTextSection(
     height: input.height,
     content: htmlMode ? sanitizePanelHtml(input.content) : sanitizeTextHtml(input.content),
     htmlMode,
-    ...defaultChrome(),
+    ...defaultChrome(input.parentId),
     ...DEFAULT_TEXT_STYLE,
   }
   page.sections.push(section)
@@ -444,7 +546,7 @@ export function addHeadlineSection(
     width: input.width,
     height: input.height,
     content: sanitizeTextHtml(input.content),
-    ...defaultChrome(),
+    ...defaultChrome(input.parentId),
     ...DEFAULT_HEADLINE_STYLE,
   }
   page.sections.push(section)
@@ -468,7 +570,8 @@ export function addImageSection(
     contentOffsetX: 0,
     contentOffsetY: 0,
     contentScale: 1,
-    ...defaultChrome(),
+    assetId: null,
+    ...defaultChrome(input.parentId),
   }
   page.sections.push(section)
   return section
@@ -514,7 +617,7 @@ export function addRunaroundSection(
       typeof input.wrapOffset === 'number' && Number.isFinite(input.wrapOffset)
         ? Math.max(0, input.wrapOffset)
         : DEFAULT_WRAP_OFFSET,
-    ...defaultChrome(),
+    ...defaultChrome(input.parentId),
   }
   page.sections.push(section)
   return section
@@ -533,9 +636,11 @@ export function addBalloonSection(
     height: input.height,
     content: sanitizeTextHtml(input.content),
     balloonStyle: input.balloonStyle,
+    balloonShape: input.balloonShape ?? balloonShapeForStyle(input.balloonStyle),
     tailX: input.tailX,
     tailY: input.tailY,
-    ...defaultChrome(),
+    ...defaultChrome(input.parentId),
+    ...DEFAULT_BALLOON_STYLE,
     backgroundColor: '#ffffff',
     borderColor: '#1a1a1a',
     borderWidth: 2,
@@ -556,7 +661,8 @@ export function addPullQuoteSection(
     width: input.width,
     height: input.height,
     content: sanitizeTextHtml(input.content),
-    ...defaultChrome(),
+    ...defaultChrome(input.parentId),
+    ...DEFAULT_PULL_QUOTE_STYLE,
   }
   page.sections.push(section)
   return section
@@ -574,7 +680,8 @@ export function addBylineSection(
     width: input.width,
     height: input.height,
     content: sanitizeTextHtml(input.content),
-    ...defaultChrome(),
+    ...defaultChrome(input.parentId),
+    ...DEFAULT_BYLINE_STYLE,
   }
   page.sections.push(section)
   return section
@@ -591,7 +698,7 @@ export function addRuleSection(
     y: input.y,
     width: input.width,
     height: input.height,
-    ...defaultChrome(),
+    ...defaultChrome(input.parentId),
     borderColor: '#1a1a1a',
     borderWidth: 0,
     backgroundColor: '#1a1a1a',
@@ -612,7 +719,8 @@ export function addFolioSection(
     width: input.width,
     height: input.height,
     content: sanitizeTextHtml(input.content),
-    ...defaultChrome(),
+    ...defaultChrome(input.parentId),
+    ...DEFAULT_FOLIO_STYLE,
   }
   page.sections.push(section)
   return section
@@ -622,12 +730,21 @@ function findSection(page: { sections: Section[] }, sectionId: string): Section 
   return page.sections.find((section) => section.id === sectionId)
 }
 
+/** Removes a section; deleting a panel also removes its children. */
 export function deleteSection(page: { sections: Section[] }, sectionId: string): boolean {
-  const index = page.sections.findIndex((section) => section.id === sectionId)
-  if (index < 0) {
+  if (!findSection(page, sectionId)) {
     return false
   }
-  page.sections.splice(index, 1)
+  for (let i = page.sections.length - 1; i >= 0; i--) {
+    const s = page.sections[i] as Section
+    if (s.id === sectionId || s.parentId === sectionId) page.sections.splice(i, 1)
+  }
+  // An in-flow panel leaves a gap: the flow re-lays (Spec R4).
+  const flowPage = page as Page
+  if (flowPage.panelFlow) {
+    normalizeFlow(flowPage)
+    layoutFlow(flowPage)
+  }
   return true
 }
 
@@ -639,118 +756,24 @@ export function duplicateSection(
   if (!original) {
     return undefined
   }
-  const offset = { x: original.x + 16, y: original.y + 16 }
-  let created: Section | undefined
-  switch (original.type) {
-    case 'text':
-      created = addTextSection(page, {
-        ...offset,
-        width: original.width,
-        height: original.height,
-        content: original.content,
-        htmlMode: original.htmlMode,
-      })
-      break
-    case 'headline':
-      created = addHeadlineSection(page, {
-        ...offset,
-        width: original.width,
-        height: original.height,
-        content: original.content,
-      })
-      break
-    case 'image':
-      created = addImageSection(page, {
-        ...offset,
-        width: original.width,
-        height: original.height,
-        src: original.src,
-        alt: original.alt,
-        fit: original.fit,
-      })
-      break
-    case 'panel':
-      created = addPanelSection(page, {
-        ...offset,
-        width: original.width,
-        height: original.height,
-        borderStyle: original.borderStyle,
-      })
-      break
-    case 'runaround':
-      created = addRunaroundSection(page, {
-        ...offset,
-        width: original.width,
-        height: original.height,
-        wrapOffset: original.wrapOffset,
-      })
-      break
-    case 'balloon':
-      created = addBalloonSection(page, {
-        ...offset,
-        width: original.width,
-        height: original.height,
-        content: original.content,
-        balloonStyle: original.balloonStyle,
-        tailX: original.tailX,
-        tailY: original.tailY,
-      })
-      break
-    case 'pull-quote':
-      created = addPullQuoteSection(page, {
-        ...offset,
-        width: original.width,
-        height: original.height,
-        content: original.content,
-      })
-      break
-    case 'byline':
-      created = addBylineSection(page, {
-        ...offset,
-        width: original.width,
-        height: original.height,
-        content: original.content,
-      })
-      break
-    case 'rule':
-      created = addRuleSection(page, {
-        ...offset,
-        width: original.width,
-        height: original.height,
-      })
-      break
-    case 'folio':
-      created = addFolioSection(page, {
-        ...offset,
-        width: original.width,
-        height: original.height,
-        content: original.content,
-      })
-      break
+  const created: Section = {
+    ...(JSON.parse(JSON.stringify(original)) as Section),
+    id: newId('sec'),
+    x: original.x + 16,
+    y: original.y + 16,
+    locked: false,
+    hidden: false,
+    groupId: null,
   }
-  if (!created) return undefined
-  created.backgroundColor = original.backgroundColor
-  created.color = original.color
-  created.borderColor = original.borderColor
-  created.borderWidth = original.borderWidth
-  created.runaround = original.runaround
-  created.runaroundMargins = { ...original.runaroundMargins }
-  if (
-    (created.type === 'text' || created.type === 'headline') &&
-    (original.type === 'text' || original.type === 'headline')
-  ) {
-    created.fontFamily = original.fontFamily
-    created.fontSize = original.fontSize
-    created.fontBold = original.fontBold
-    created.fontItalic = original.fontItalic
-    created.fontUnderline = original.fontUnderline
-    created.fontStrike = original.fontStrike
-    created.columnCount = original.columnCount
-    created.lineHeight = original.lineHeight
-    created.textFit = original.textFit
-    created.textAlign = original.textAlign
-    created.verticalAlign = original.verticalAlign
+  const children: Section[] = []
+  if (created.type === 'panel') {
+    created.readingIndex = page.sections.filter((s) => s.type === 'panel').length
+    for (const child of page.sections.filter((s) => s.parentId === original.id)) {
+      const copy = JSON.parse(JSON.stringify(child)) as Section
+      children.push({ ...copy, id: newId('sec'), parentId: created.id, groupId: null })
+    }
   }
+  page.sections.push(created, ...children)
   return created
 }
 
@@ -792,7 +815,7 @@ export function bumpFontSizesInHtml(content: string, delta: number): string {
   })
 }
 
-export function bumpTextSectionFonts(section: TextSection | HeadlineSection, delta: number): void {
+export function bumpTextSectionFonts(section: TextLikeSection, delta: number): void {
   section.fontSize = Math.max(1, section.fontSize + delta)
   section.content = bumpFontSizesInHtml(section.content, delta)
 }
@@ -817,7 +840,7 @@ export function updateTextStyle(
   patch: TextStylePatch,
 ): boolean {
   const section = findSection(page, sectionId)
-  if (!section || (section.type !== 'text' && section.type !== 'headline')) return false
+  if (!section || !isTextLike(section)) return false
   if (patch.fontFamily !== undefined) section.fontFamily = patch.fontFamily
   if (patch.fontSize !== undefined) section.fontSize = Math.max(1, patch.fontSize)
   if (patch.fontBold !== undefined) section.fontBold = patch.fontBold
@@ -851,6 +874,19 @@ export function updateTextStyle(
   return true
 }
 
+/** Balloon outline / tail style; false when `sectionId` is not a balloon. */
+export function updateBalloonSection(
+  page: { sections: Section[] },
+  sectionId: string,
+  patch: { balloonShape?: BalloonShape; balloonStyle?: BalloonStyle },
+): boolean {
+  const section = findSection(page, sectionId)
+  if (section?.type !== 'balloon') return false
+  if (patch.balloonShape !== undefined) section.balloonShape = patch.balloonShape
+  if (patch.balloonStyle !== undefined) section.balloonStyle = patch.balloonStyle
+  return true
+}
+
 export function updateImageSection(
   page: { sections: Section[] },
   sectionId: string,
@@ -858,7 +894,10 @@ export function updateImageSection(
 ): boolean {
   const section = findSection(page, sectionId)
   if (!section || section.type !== 'image') return false
-  if (patch.src !== undefined) section.src = patch.src
+  if (patch.src !== undefined) {
+    section.src = patch.src
+    section.assetId = null
+  }
   if (patch.alt !== undefined) section.alt = patch.alt
   if (patch.fit !== undefined) {
     section.fit = patch.fit === 'contain' || patch.fit === 'fill' ? patch.fit : 'cover'
@@ -958,6 +997,18 @@ export function setSectionLocked(
   return true
 }
 
+/** Sets whether a panel clips its children. False when the section is not a panel. */
+export function setPanelClipContent(
+  page: { sections: Section[] },
+  sectionId: string,
+  clipContent: boolean,
+): boolean {
+  const section = findSection(page, sectionId)
+  if (section?.type !== 'panel') return false
+  section.clipContent = clipContent
+  return true
+}
+
 export function setSectionHidden(
   page: { sections: Section[] },
   sectionId: string,
@@ -1005,28 +1056,47 @@ export function setSectionRunaroundMargins(
   return true
 }
 
+/**
+ * Moves a section within the subsequence of sections sharing its `parentId`
+ * (`toIndex` in sibling order); other sections keep their list positions.
+ */
+function reorderAmongSiblings(
+  page: { sections: Section[] },
+  sectionId: string,
+  toIndex: (siblingIndex: number, count: number) => number,
+): boolean {
+  const section = findSection(page, sectionId)
+  if (!section) return false
+  const slots: number[] = []
+  page.sections.forEach((s, i) => {
+    if (s.parentId === section.parentId) slots.push(i)
+  })
+  const siblings = slots.map((i) => page.sections[i] as Section)
+  const from = siblings.indexOf(section)
+  const to = Math.max(0, Math.min(toIndex(from, siblings.length), siblings.length - 1))
+  if (to === from) return false
+  siblings.splice(from, 1)
+  siblings.splice(to, 0, section)
+  slots.forEach((slot, i) => {
+    page.sections[slot] = siblings[i] as Section
+  })
+  return true
+}
+
 export function bringForward(page: { sections: Section[] }, sectionId: string): boolean {
-  const index = page.sections.findIndex((section) => section.id === sectionId)
-  if (index < 0 || index >= page.sections.length - 1) {
-    return false
-  }
-  return reorderSection(page, sectionId, index + 1)
+  return reorderAmongSiblings(page, sectionId, (i) => i + 1)
 }
 
 export function sendBackward(page: { sections: Section[] }, sectionId: string): boolean {
-  const index = page.sections.findIndex((section) => section.id === sectionId)
-  if (index <= 0) {
-    return false
-  }
-  return reorderSection(page, sectionId, index - 1)
+  return reorderAmongSiblings(page, sectionId, (i) => i - 1)
 }
 
 export function bringToFront(page: { sections: Section[] }, sectionId: string): boolean {
-  return reorderSection(page, sectionId, page.sections.length - 1)
+  return reorderAmongSiblings(page, sectionId, (_, count) => count - 1)
 }
 
 export function sendToBack(page: { sections: Section[] }, sectionId: string): boolean {
-  return reorderSection(page, sectionId, 0)
+  return reorderAmongSiblings(page, sectionId, () => 0)
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -1065,16 +1135,57 @@ function parseRunaroundMargins(value: unknown): RunaroundMargins {
   }
 }
 
-function parseTextAlign(value: unknown): TextAlign {
-  if (value === 'center' || value === 'right' || value === 'justify' || value === 'stretch') {
+function parseTextAlign(value: unknown, fallback: TextAlign): TextAlign {
+  if (
+    value === 'left' ||
+    value === 'center' ||
+    value === 'right' ||
+    value === 'justify' ||
+    value === 'stretch'
+  ) {
     return value
   }
-  return 'left'
+  return fallback
 }
 
-function parseVerticalAlign(value: unknown): VerticalAlign {
-  if (value === 'middle' || value === 'bottom') return value
-  return 'top'
+function parseVerticalAlign(value: unknown, fallback: VerticalAlign): VerticalAlign {
+  if (value === 'top' || value === 'middle' || value === 'bottom') return value
+  return fallback
+}
+
+const finiteNumber = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value)
+
+/** Typography of a stored text-like section; missing / invalid fields take the type defaults. */
+function parseTextStyle(
+  value: Record<string, unknown>,
+  defaults: TextStyleDefaults,
+): TextStyleDefaults {
+  const legacyUnset = value.fontBold === undefined && value.fontAccent === undefined
+  return {
+    fontFamily: typeof value.fontFamily === 'string' ? value.fontFamily : defaults.fontFamily,
+    fontSize: finiteNumber(value.fontSize) ? value.fontSize : defaults.fontSize,
+    fontBold:
+      value.fontBold === true || value.fontAccent === true || (legacyUnset && defaults.fontBold),
+    fontItalic: typeof value.fontItalic === 'boolean' ? value.fontItalic : defaults.fontItalic,
+    fontUnderline: value.fontUnderline === true,
+    fontStrike: value.fontStrike === true,
+    columnCount: finiteNumber(value.columnCount)
+      ? Math.max(1, Math.min(6, Math.round(value.columnCount)))
+      : 1,
+    lineHeight: finiteNumber(value.lineHeight) ? value.lineHeight : defaults.lineHeight,
+    textFit: value.textFit === 'fill' ? 'fill' : 'none',
+    textAlign: parseTextAlign(value.textAlign, defaults.textAlign),
+    verticalAlign: parseVerticalAlign(value.verticalAlign, defaults.verticalAlign),
+  }
+}
+
+/** Content and typography of a stored text-like section of `type`. */
+function parseTextLike(value: Record<string, unknown>, type: TextLikeType, path: string) {
+  return {
+    content: sanitizeTextHtml(requireString(value, 'content', path)),
+    ...parseTextStyle(value, TEXT_STYLE_DEFAULTS[type]),
+  }
 }
 
 export function parseSection(value: unknown, index: number): Section {
@@ -1094,6 +1205,7 @@ export function parseSection(value: unknown, index: number): Section {
     runaround: value.runaround === true,
     runaroundMargins: parseRunaroundMargins(value.runaroundMargins),
     groupId: typeof value.groupId === 'string' ? value.groupId : null,
+    parentId: typeof value.parentId === 'string' ? value.parentId : null,
     backgroundColor:
       typeof value.backgroundColor === 'string'
         ? value.backgroundColor
@@ -1114,63 +1226,13 @@ export function parseSection(value: unknown, index: number): Section {
       return {
         ...base,
         type: 'text',
+        ...parseTextStyle(value, DEFAULT_TEXT_STYLE),
         content: htmlMode ? sanitizePanelHtml(rawContent) : sanitizeTextHtml(rawContent),
         htmlMode,
-        fontFamily:
-          typeof value.fontFamily === 'string' ? value.fontFamily : DEFAULT_TEXT_STYLE.fontFamily,
-        fontSize:
-          typeof value.fontSize === 'number' && Number.isFinite(value.fontSize)
-            ? value.fontSize
-            : DEFAULT_TEXT_STYLE.fontSize,
-        fontBold: value.fontBold === true || value.fontAccent === true,
-        fontItalic: value.fontItalic === true,
-        fontUnderline: value.fontUnderline === true,
-        fontStrike: value.fontStrike === true,
-        columnCount:
-          typeof value.columnCount === 'number' && Number.isFinite(value.columnCount)
-            ? Math.max(1, Math.min(6, Math.round(value.columnCount)))
-            : 1,
-        lineHeight:
-          typeof value.lineHeight === 'number' && Number.isFinite(value.lineHeight)
-            ? value.lineHeight
-            : DEFAULT_TEXT_STYLE.lineHeight,
-        textFit: value.textFit === 'fill' ? 'fill' : 'none',
-        textAlign: parseTextAlign(value.textAlign),
-        verticalAlign: parseVerticalAlign(value.verticalAlign),
       }
     }
     case 'headline':
-      return {
-        ...base,
-        type: 'headline',
-        content: sanitizeTextHtml(requireString(value, 'content', path)),
-        fontFamily:
-          typeof value.fontFamily === 'string'
-            ? value.fontFamily
-            : DEFAULT_HEADLINE_STYLE.fontFamily,
-        fontSize:
-          typeof value.fontSize === 'number' && Number.isFinite(value.fontSize)
-            ? value.fontSize
-            : DEFAULT_HEADLINE_STYLE.fontSize,
-        fontBold:
-          value.fontBold === true ||
-          value.fontAccent === true ||
-          (value.fontBold === undefined && value.fontAccent === undefined),
-        fontItalic: value.fontItalic === true,
-        fontUnderline: value.fontUnderline === true,
-        fontStrike: value.fontStrike === true,
-        columnCount:
-          typeof value.columnCount === 'number' && Number.isFinite(value.columnCount)
-            ? Math.max(1, Math.min(6, Math.round(value.columnCount)))
-            : 1,
-        lineHeight:
-          typeof value.lineHeight === 'number' && Number.isFinite(value.lineHeight)
-            ? value.lineHeight
-            : DEFAULT_HEADLINE_STYLE.lineHeight,
-        textFit: value.textFit === 'fill' ? 'fill' : 'none',
-        textAlign: parseTextAlign(value.textAlign),
-        verticalAlign: parseVerticalAlign(value.verticalAlign),
-      }
+      return { ...base, type: 'headline', ...parseTextLike(value, 'headline', path) }
     case 'image': {
       const fit = value.fit
       if (fit !== 'cover' && fit !== 'contain' && fit !== 'fill') {
@@ -1184,6 +1246,7 @@ export function parseSection(value: unknown, index: number): Section {
         ...base,
         type: 'image',
         src: requireString(value, 'src', path),
+        assetId: typeof value.assetId === 'string' ? value.assetId : null,
         alt: requireString(value, 'alt', path),
         fit,
         contentOffsetX:
@@ -1238,41 +1301,41 @@ export function parseSection(value: unknown, index: number): Section {
         typeof value.tailY === 'number' && Number.isFinite(value.tailY)
           ? value.tailY
           : base.height + 16
+      const shape = value.balloonShape
       return {
         ...base,
         type: 'balloon',
-        content: sanitizeTextHtml(requireString(value, 'content', path)),
+        ...parseTextLike(value, 'balloon', path),
         balloonStyle,
+        balloonShape:
+          shape === 'ellipse' || shape === 'rounded' || shape === 'cloud'
+            ? shape
+            : balloonShapeForStyle(balloonStyle),
         tailX,
         tailY,
       }
     }
     case 'pull-quote':
-      return {
-        ...base,
-        type: 'pull-quote',
-        content: sanitizeTextHtml(requireString(value, 'content', path)),
-      }
+      return { ...base, type: 'pull-quote', ...parseTextLike(value, 'pull-quote', path) }
     case 'byline':
-      return {
-        ...base,
-        type: 'byline',
-        content: sanitizeTextHtml(requireString(value, 'content', path)),
-      }
+      return { ...base, type: 'byline', ...parseTextLike(value, 'byline', path) }
     case 'rule':
       return {
         ...base,
         type: 'rule',
       }
     case 'folio':
-      return {
-        ...base,
-        type: 'folio',
-        content: sanitizeTextHtml(requireString(value, 'content', path)),
-      }
+      return { ...base, type: 'folio', ...parseTextLike(value, 'folio', path) }
     default:
       throw new Error(`${path}.type is unsupported`)
   }
+}
+
+/** Ids of the sections sharing `sectionId`'s group, or just `[sectionId]` when ungrouped. */
+export function groupMemberIds(page: { sections: Section[] }, sectionId: string): string[] {
+  const groupId = findSection(page, sectionId)?.groupId
+  if (!groupId) return [sectionId]
+  return page.sections.filter((s) => s.groupId === groupId).map((s) => s.id)
 }
 
 export function groupSections(page: { sections: Section[] }, sectionIds: string[]): string | null {

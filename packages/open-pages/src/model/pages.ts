@@ -1,5 +1,6 @@
 import type { OpenPagesDocument, Page } from './document'
 import { createDefaultPageGeometry } from './page'
+import type { FlowNode } from './panel-flow'
 import type { Section } from './section'
 
 function newId(prefix: string): string {
@@ -16,12 +17,24 @@ function clonePage(source: Page, name: string): Page {
   copy.id = newId('page')
   copy.name = name
   copy.guides = copy.guides.map((guide) => ({ ...guide, id: newId('guide') }))
-  copy.sections = copy.sections.map((section) => remapSection(section, groups))
+  const ids = new Map(copy.sections.map((section) => [section.id, newId('sec')]))
+  copy.sections = copy.sections.map((section) => remapSection(section, ids, groups))
+  if (copy.panelFlow) remapFlow(copy.panelFlow.root, ids)
   return copy
 }
 
-function remapSection(section: Section, groups: Map<string, string>): Section {
-  const next = { ...section, id: newId('sec') }
+function remapFlow(node: FlowNode, ids: Map<string, string>): void {
+  if (node.kind === 'panel') node.panelId = ids.get(node.panelId) ?? node.panelId
+  else for (const child of node.children) remapFlow(child, ids)
+}
+
+function remapSection(
+  section: Section,
+  ids: Map<string, string>,
+  groups: Map<string, string>,
+): Section {
+  const next = { ...section, id: ids.get(section.id) ?? newId('sec') }
+  if (next.parentId) next.parentId = ids.get(next.parentId) ?? null
   if (next.groupId) {
     const mapped = groups.get(next.groupId) ?? newId('group')
     groups.set(next.groupId, mapped)

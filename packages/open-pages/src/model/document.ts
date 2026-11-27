@@ -1,3 +1,5 @@
+import { assetForSrc } from './assets'
+import { normalizeParents } from './containment'
 import {
   createDefaultPageGeometry,
   DEFAULT_MARGINS,
@@ -6,12 +8,13 @@ import {
   type PageOrientation,
   type PagePresetId,
 } from './page'
-import { parseSection, type Section } from './section'
+import { inferFlowFromGeometry, normalizeFlow, type PanelFlow, parsePanelFlow } from './panel-flow'
+import { isTextLike, parseSection, type Section } from './section'
 
-export const CURRENT_SCHEMA_VERSION = 2 as const
+export const CURRENT_SCHEMA_VERSION = 3 as const
 
 /** Supported on-disk versions; parse accepts these and migrates up to current. */
-export type SchemaVersion = 1 | typeof CURRENT_SCHEMA_VERSION
+export type SchemaVersion = 1 | 2 | typeof CURRENT_SCHEMA_VERSION
 
 export interface DocumentMeta {
   title: string
@@ -29,8 +32,8 @@ export interface Page {
   orientation: PageOrientation
   preset: PagePresetId
   sections: Section[]
-  /** Last gutter used for comics panel-flow reflow (px). */
-  panelFlowGutter?: number
+  /** Panel layout structure (Spec R4); absent = every panel floats. */
+  panelFlow?: PanelFlow
 }
 
 export interface Asset {
@@ -96,8 +99,9 @@ export function serializeLayoutSource(doc: OpenPagesDocument): string {
   clone.assets = []
   for (const page of clone.pages) {
     for (const section of page.sections) {
-      if (section.type === 'image' && /^data:/i.test(section.src)) {
-        section.src = ''
+      if (section.type === 'image') {
+        section.assetId = null
+        if (/^data:/i.test(section.src)) section.src = ''
       }
     }
   }
@@ -107,14 +111,18 @@ export function serializeLayoutSource(doc: OpenPagesDocument): string {
 export function migrateDocument(doc: OpenPagesDocument): OpenPagesDocument {
   if (doc.schemaVersion >= CURRENT_SCHEMA_VERSION) return doc
 
-  // v1 → v2: former "stretch" was CSS justify; rename so stretch can mean glyph scaleX.
   for (const page of doc.pages) {
     for (const section of page.sections) {
-      if (
-        (section.type === 'text' || section.type === 'headline') &&
-        section.textAlign === 'stretch'
-      ) {
+      // v1 → v2: former "stretch" was CSS justify; rename so stretch can mean glyph scaleX.
+      if (doc.schemaVersion < 2 && isTextLike(section) && section.textAlign === 'stretch') {
         section.textAlign = 'justify'
+      }
+      // v2 → v3: containment did not exist; every section is top-level.
+      section.parentId = null
+      // v2 → v3: embedded image payloads move to assets, stored once.
+      if (section.type === 'image') {
+        section.assetId = /^data:/i.test(section.src) ? assetForSrc(doc, section.src).id : null
+        if (section.assetId) section.src = ''
       }
     }
   }
@@ -142,7 +150,7 @@ function requireNumber(record: Record<string, unknown>, key: string, path: strin
   return value
 }
 
-function parsePage(value: unknown, index: number): Page {
+function parsePage(value: unknown, index: number, schemaVersion: SchemaVersion): Page {
   const path = `pages[${index}]`
   if (!isRecord(value)) {
     throw new Error(`${path} must be an object`)
@@ -150,7 +158,7 @@ function parsePage(value: unknown, index: number): Page {
   if (typeof value.id !== 'string' || value.id.length === 0) {
     throw new Error(`${path}.id must be a non-empty string`)
   }
-  return {
+  const page: Page = {
     id: value.id,
     name: requireString(value, 'name', path),
     width: requireNumber(value, 'width', path),
@@ -160,11 +168,21 @@ function parsePage(value: unknown, index: number): Page {
     orientation: parseOrientation(value.orientation),
     preset: parsePreset(value.preset),
     sections: Array.isArray(value.sections) ? value.sections.map(parseSection) : [],
-    panelFlowGutter:
-      typeof value.panelFlowGutter === 'number' && Number.isFinite(value.panelFlowGutter)
-        ? Math.max(0, value.panelFlowGutter)
-        : undefined,
   }
+  normalizeParents(page)
+  const flow = parsePanelFlow(value.panelFlow)
+  if (flow) {
+    page.panelFlow = flow
+    normalizeFlow(page)
+  } else if (
+    schemaVersion < 3 &&
+    typeof value.panelFlowGutter === 'number' &&
+    Number.isFinite(value.panelFlowGutter)
+  ) {
+    // v2 → v3: the reflow gutter becomes a flow inferred from geometry (nothing moves).
+    inferFlowFromGeometry(page, Math.max(0, value.panelFlowGutter))
+  }
+  return page
 }
 
 function parseMargins(value: unknown, path: string): PageMargins {
@@ -241,7 +259,7 @@ export function parseDocument(json: string): OpenPagesDocument {
     throw new Error('schemaVersion is required')
   }
 
-  if (raw.schemaVersion !== 1 && raw.schemaVersion !== CURRENT_SCHEMA_VERSION) {
+  if (raw.schemaVersion !== 1 && raw.schemaVersion !== 2 && raw.schemaVersion !== 3) {
     throw new Error(`Unsupported schemaVersion: ${String(raw.schemaVersion)}`)
   }
 
@@ -264,7 +282,9 @@ export function parseDocument(json: string): OpenPagesDocument {
       createdAt: requireString(raw.meta, 'createdAt', 'meta'),
       updatedAt: requireString(raw.meta, 'updatedAt', 'meta'),
     },
-    pages: raw.pages.map(parsePage),
+    pages: raw.pages.map((page, index) =>
+      parsePage(page, index, raw.schemaVersion as SchemaVersion),
+    ),
     assets: raw.assets.map(parseAsset),
     data: parseData(raw.data),
   }

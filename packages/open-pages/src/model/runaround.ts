@@ -98,6 +98,7 @@ type RunaroundSource = {
   width: number
   height: number
   hidden?: boolean
+  parentId?: string | null
   runaround?: boolean
   wrapOffset?: number
   runaroundMargins?: RunaroundMargins
@@ -107,13 +108,19 @@ export function sectionActsAsRunaround(section: RunaroundSource): boolean {
   return section.type === 'runaround' || section.runaround === true
 }
 
-/** Zones that wrap text for `hostId`, excluding the host itself. */
+/** Zones that wrap text for `hostId`: its siblings (same `parentId`) acting as runaround. */
 export function runaroundZonesForHost(
   sections: RunaroundSource[],
   hostId: string,
 ): RunaroundZoneRect[] {
+  const parentId = sections.find((section) => section.id === hostId)?.parentId ?? null
   return sections
-    .filter((section) => section.id !== hostId && sectionActsAsRunaround(section))
+    .filter(
+      (section) =>
+        section.id !== hostId &&
+        (section.parentId ?? null) === parentId &&
+        sectionActsAsRunaround(section),
+    )
     .map((section) => {
       const base = {
         id: section.id,

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createBrowserExportAdapters, createExporter } from '../src/export/exporters'
+import { createExporter } from '../src/export/exporters'
 import { snapSectionPosition, snapSectionSize } from '../src/model/snap'
 
 describe('workspace print', () => {
@@ -10,25 +10,7 @@ describe('workspace print', () => {
 
     await expect(exporter.export('print')).rejects.toThrow(/element/)
     await exporter.export('print', { element: el })
-    expect(print).toHaveBeenCalledWith(el)
-  })
-
-  it('browser print uses capture of the page element, not window.print on the host', async () => {
-    const hostPrint = vi.fn()
-    vi.stubGlobal('print', hostPrint)
-
-    const el = document.createElement('div')
-    const capturePng = vi.fn().mockResolvedValue('data:image/png;base64,aaa')
-    const printPage = vi.fn()
-    const adapters = createBrowserExportAdapters({ capturePng, printPage })
-
-    await adapters.print?.(el)
-
-    expect(capturePng).toHaveBeenCalledWith(el)
-    expect(printPage).toHaveBeenCalled()
-    expect(hostPrint).not.toHaveBeenCalled()
-
-    vi.unstubAllGlobals()
+    expect(print).toHaveBeenCalledWith(el, [el])
   })
 })
 

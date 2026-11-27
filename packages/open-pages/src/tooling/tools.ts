@@ -9,6 +9,7 @@ export type BuiltinToolId =
   | 'page.setup'
   | 'section.add'
   | 'view.magnet'
+  | 'view.layers'
   | 'export.print'
   | 'export.png'
   | 'export.pdf'
@@ -29,6 +30,23 @@ export type BuiltinToolId =
   | 'section.ungroup'
 
 export type ToolId = BuiltinToolId | (string & {})
+
+/** Tools that open a popover instead of acting at once. */
+export const POPOVER_TOOLS: ReadonlySet<ToolId> = new Set<ToolId>([
+  'layout.select',
+  'layout.save',
+  'layout.exportJson',
+  'layout.importJson',
+  'fonts.manage',
+  'page.setup',
+  'section.add',
+  'view.layers',
+  'section.style',
+  'section.font',
+  'section.image',
+  'section.columns',
+  'section.runaround',
+])
 
 export interface ToolDefinition {
   id: ToolId
@@ -76,6 +94,7 @@ export const BUILTIN_TOOLS: ReadonlyArray<Omit<ToolDefinition, 'enabled'>> = [
   { id: 'page.setup', scope: 'document', label: 'Page setup', icon: 'settings' },
   { id: 'section.add', scope: 'document', label: 'Add', icon: 'plus' },
   { id: 'view.magnet', scope: 'document', label: 'Magnet', icon: 'magnet' },
+  { id: 'view.layers', scope: 'document', label: 'Layers', icon: 'layers' },
   { id: 'section.style', scope: 'selection', label: 'Colors', icon: 'palette' },
   { id: 'section.font', scope: 'selection', label: 'Font', icon: 'type' },
   { id: 'section.image', scope: 'selection', label: 'Image settings', icon: 'settings' },

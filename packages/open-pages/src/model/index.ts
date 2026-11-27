@@ -1,11 +1,21 @@
-export type { AssetAdapter, InsertImageFromSrcInput } from './assets'
+export type { AssetAdapter, ImageUploadAdapter, InsertImageFromSrcInput } from './assets'
 export {
+  createDataUrlUploadAdapter,
   createDocumentAssetAdapter,
+  imageSourceOf,
   insertImageFromSrc,
+  pruneOrphanAssets,
   readImageFileAsDataUrl,
 } from './assets'
 export type { DataBoundDefaults, DocumentData } from './bindings'
 export { createDataBoundDocument, resolveTemplate } from './bindings'
+export {
+  absoluteRect,
+  childrenOf,
+  parentOf,
+  setSectionParent,
+  toLocalPoint,
+} from './containment'
 export { createCustomFontsDemoDocument, DEMO_CUSTOM_FONTS } from './custom-fonts-demo'
 export type {
   Asset,
@@ -23,6 +33,8 @@ export {
   serializeDocument,
   serializeLayoutSource,
 } from './document'
+export type { DocumentHistory } from './document-history'
+export { createDocumentHistory } from './document-history'
 export { createFeatureDemoDocument } from './feature-demo'
 export type {
   CreateFontCatalogOptions,
@@ -75,6 +87,7 @@ export type {
   ApplyOpResult,
   DocumentOp,
   OpsSession,
+  PanelFlowOp,
   RemoveSectionOp,
 } from './ops'
 export { applyOp, applyOps, createOpsSession } from './ops'
@@ -93,10 +106,25 @@ export {
   setPageMargins,
 } from './page'
 export { addBlankPage, deletePage, duplicatePage, movePage } from './pages'
-export type { PanelFlowOptions } from './panel-flow'
+export type {
+  FlowColumn,
+  FlowLeaf,
+  FlowNode,
+  FlowRow,
+  PanelFlow,
+  PanelFlowOptions,
+  SplitPanelOptions,
+} from './panel-flow'
 export {
   addPanelInFlow,
+  attachPanelToFlow,
+  canMergePanels,
+  detachPanelFromFlow,
+  inferFlowFromGeometry,
+  isPanelInFlow,
+  layoutFlow,
   mergePanels,
+  normalizeFlow,
   reflowPagePanels,
   removePanelFromFlow,
   setPagePanelFlow,
@@ -180,6 +208,7 @@ export {
   resizeSection,
   sendBackward,
   sendToBack,
+  setPanelClipContent,
   setSectionHidden,
   setSectionLocked,
   setSectionRunaround,
@@ -216,6 +245,8 @@ export {
   snapSectionPosition,
   snapSectionSize,
 } from './snap'
+export type { AssetPool } from './snapshot'
+export { createSnapshot, restoreSnapshot } from './snapshot'
 export {
   deletePlainRange,
   insertPlainText,

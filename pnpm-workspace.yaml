@@ -7,3 +7,11 @@ allowBuilds:
 
 minimumReleaseAgeExclude:
   - '@lucide/vue@1.52.0'
+
+# Supply-chain hardening (semgrep pnpm-* rules, R1.2).
+minimumReleaseAge: 10080
+trustPolicy: no-downgrade
+blockExoticSubdeps: true
+trustPolicyExclude:
+  # Required by @types/node@20 (~6.21.0); no 6.21.x release carries provenance.
+  - 'undici-types@6.21.0'

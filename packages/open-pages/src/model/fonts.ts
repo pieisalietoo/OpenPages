@@ -1,4 +1,5 @@
 import type { OpenPagesDocument } from './document'
+import { isTextLike } from './section'
 
 /** A font available in OpenPages chrome / inspector selects. */
 export interface OpenPagesFont {
@@ -143,7 +144,7 @@ export function missingFontFamilies(document: OpenPagesDocument, fonts: OpenPage
   const seen = new Set<string>()
   for (const page of document.pages) {
     for (const section of page.sections) {
-      if (section.type !== 'text' && section.type !== 'headline') continue
+      if (!isTextLike(section)) continue
       const family = section.fontFamily
       if (!family || known.has(family) || seen.has(family)) continue
       seen.add(family)

@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import OpenPagesEditor from '../src/components/OpenPagesEditor.vue'
+import { imageSourceOf } from '../src/model/assets'
 import { createDocument } from '../src/model/document'
 import {
   addImageSection,
@@ -32,11 +33,13 @@ function imageStub(id: string): Section {
     contentOffsetX: 0,
     contentOffsetY: 0,
     contentScale: 1,
+    assetId: null,
     locked: false,
     hidden: false,
     runaround: false,
     runaroundMargins: { left: 0, right: 0, top: 0, bottom: 0 },
     groupId: null,
+    parentId: null,
     backgroundColor: 'transparent',
     color: '#1a1a1a',
     borderColor: 'transparent',
@@ -184,11 +187,11 @@ describe('image settings tool + updateImageSection', () => {
     })
     await wrapper.get('[data-op-image-file]').trigger('change')
     await flushPromises()
+    // Spec R3: the upload becomes a document asset the section references.
     await vi.waitFor(() => {
-      expect(image.src.startsWith('data:image/png')).toBe(true)
+      expect(imageSourceOf(doc, image).startsWith('data:image/png')).toBe(true)
     })
-    expect(image.alt).toBe('local.png')
-    expect(doc.assets.some((a) => a.src === image.src)).toBe(true)
+    expect(image).toMatchObject({ src: '', alt: 'local.png' })
 
     wrapper.unmount()
   })

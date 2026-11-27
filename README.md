@@ -4,7 +4,7 @@ Embeddable Vue 3 layout engine for comics, newspapers, magazines, and similar pr
 
 **Stack:** Vue 3 · Tailwind CSS · Lucide icons · TypeScript · MIT
 
-**Specs (ComicsGenerator blockers):** [docs/SPECS.md](./docs/SPECS.md) · [docs/comicsgenerator-blockers.md](./docs/comicsgenerator-blockers.md)
+**Specs (host contract):** [specs/](./specs/README.md)
 
 ## Requirements
 
@@ -57,9 +57,15 @@ Your Vite (or equivalent) config must compile Vue SFCs from the package. A typic
 | Named layouts | `createLayoutLibrary` / `layoutLibrary` |
 | Fonts | `createFontCatalog` / `fonts` prop; `loadOpenPagesFonts` for custom faces |
 | Locale | `createI18n` / `i18n` prop (built-in `en` / `it`) |
-| Export | print / PNG / PDF via `@export`; inject `exportAdapters` for pixel PNG |
+| Export | print (every page, vector text) / PNG / PDF (one page per document page) via `@export`; inject `exportAdapters` to replace them; `exportCacheBust` |
+| Image uploads | `assetAdapter` prop (`putImage` → `{ src }`) stores dropped / picked files; default keeps them as data URLs |
+| Undo | one stack per document: `history` prop, exposed `undo` / `redo` / `applyOps`, `@history-change` |
+| Read-only view | `<OpenPagesRenderer readonly>` |
+| Comic panels | `applyLayoutPreset` + panel flow ops (`mergePanels`, `splitPanel`, …) |
 
 Document tools sit on the top toolbar; selection tools float above the selected section(s).
+
+Details — read-only renderer, undo history, `assetAdapter`, panel flow, schema v3 migration: [package README](./packages/open-pages/README.md).
 
 ### Demo playground
 

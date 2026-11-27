@@ -16,6 +16,17 @@ const MULTI_SHARED: ToolId[] = [
 
 const SINGLE_ONLY: ToolId[] = ['section.duplicate', 'section.style']
 
+const SECTION_ACTIONS = MULTI_SHARED.filter(
+  (id) => id !== 'section.group' && id !== 'section.style' && id !== 'section.runaround',
+)
+/** Headline tools without runaround (Spec R7 decision 2). */
+const TEXT_LIKE_TOOLS: ToolId[] = [
+  'section.font',
+  'section.columns',
+  ...SINGLE_ONLY,
+  ...SECTION_ACTIONS,
+]
+
 const TYPE_TOOLS: Partial<Record<SectionType, ToolId[]>> = {
   text: [
     'section.font',
@@ -56,6 +67,11 @@ const TYPE_TOOLS: Partial<Record<SectionType, ToolId[]>> = {
       (id) => id !== 'section.group' && id !== 'section.style' && id !== 'section.runaround',
     ),
   ],
+  balloon: TEXT_LIKE_TOOLS,
+  'pull-quote': TEXT_LIKE_TOOLS,
+  byline: TEXT_LIKE_TOOLS,
+  folio: TEXT_LIKE_TOOLS,
+  rule: [...SINGLE_ONLY, 'section.zForward', 'section.zBack', 'section.zFront', 'section.zBottom'],
 }
 
 function allowedForSingle(section: Section): Set<ToolId> {

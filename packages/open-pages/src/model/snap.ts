@@ -86,14 +86,17 @@ function idsOf(...rects: SnapRect[]): string[] {
   return ids
 }
 
-function xTargets(page: SnapPage, others: SnapRect[]): PositionTarget[] {
-  const targets: PositionTarget[] = [
-    { position: 0, targetIds: [] },
-    { position: page.width, targetIds: [] },
-    { position: page.width / 2, targetIds: [] },
-    { position: page.margins.left, targetIds: [] },
-    { position: page.width - page.margins.right, targetIds: [] },
-  ]
+/** `page` null = no page edge / margin / centre targets (e.g. a panel child). */
+function xTargets(page: SnapPage | null, others: SnapRect[]): PositionTarget[] {
+  const targets: PositionTarget[] = page
+    ? [
+        { position: 0, targetIds: [] },
+        { position: page.width, targetIds: [] },
+        { position: page.width / 2, targetIds: [] },
+        { position: page.margins.left, targetIds: [] },
+        { position: page.width - page.margins.right, targetIds: [] },
+      ]
+    : []
   for (const other of others) {
     const targetIds = idsOf(other)
     targets.push(
@@ -105,14 +108,16 @@ function xTargets(page: SnapPage, others: SnapRect[]): PositionTarget[] {
   return targets
 }
 
-function yTargets(page: SnapPage, others: SnapRect[]): PositionTarget[] {
-  const targets: PositionTarget[] = [
-    { position: 0, targetIds: [] },
-    { position: page.height, targetIds: [] },
-    { position: page.height / 2, targetIds: [] },
-    { position: page.margins.top, targetIds: [] },
-    { position: page.height - page.margins.bottom, targetIds: [] },
-  ]
+function yTargets(page: SnapPage | null, others: SnapRect[]): PositionTarget[] {
+  const targets: PositionTarget[] = page
+    ? [
+        { position: 0, targetIds: [] },
+        { position: page.height, targetIds: [] },
+        { position: page.height / 2, targetIds: [] },
+        { position: page.margins.top, targetIds: [] },
+        { position: page.height - page.margins.bottom, targetIds: [] },
+      ]
+    : []
   for (const other of others) {
     const targetIds = idsOf(other)
     targets.push(
@@ -400,7 +405,7 @@ export function snapSectionPosition(
   moving: SnapRect,
   proposed: { x: number; y: number },
   others: SnapRect[],
-  page: SnapPage,
+  page: SnapPage | null,
   options: SnapOptions,
 ): SnapResult {
   if (!options.enabled || options.shiftKey) {
@@ -491,7 +496,7 @@ export function snapSectionSize(
   anchor: { x: number; y: number },
   proposed: { width: number; height: number },
   others: SnapRect[],
-  page: SnapPage,
+  page: SnapPage | null,
   options: SnapOptions,
 ): { width: number; height: number; guides: SnapGuide[] } {
   const box = snapSectionBox(
@@ -574,7 +579,7 @@ export function snapSectionBox(
   proposed: { x: number; y: number; width: number; height: number },
   locks: EdgeLocks,
   others: SnapRect[],
-  page: SnapPage,
+  page: SnapPage | null,
   options: SnapOptions,
 ): { x: number; y: number; width: number; height: number; guides: SnapGuide[] } {
   if (!options.enabled || options.shiftKey) {

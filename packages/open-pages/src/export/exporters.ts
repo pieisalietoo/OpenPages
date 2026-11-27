@@ -9,13 +9,17 @@ export type ExportEvent = {
 }
 
 export interface ExportAdapters {
-  print?: (element: HTMLElement) => void | Promise<void>
+  /** `pages`: every document page (copies in export mode; default `[element]`); `element` is the current one. */
+  print?: (element: HTMLElement, pages?: HTMLElement[]) => void | Promise<void>
   toPng?: (element: HTMLElement) => Promise<string>
-  toPdf?: (element: HTMLElement) => Promise<unknown>
+  /** `pages`: every document page, rendered while the adapter runs (default `[element]`). */
+  toPdf?: (element: HTMLElement, pages?: HTMLElement[]) => Promise<unknown>
 }
 
 export interface ExportOptions {
   element?: HTMLElement
+  /** Every document page, for multi-page formats; defaults to `[element]`. */
+  pages?: HTMLElement[]
 }
 
 export interface Exporter {
@@ -23,16 +27,15 @@ export interface Exporter {
   on: (event: 'export', listener: (event: ExportEvent) => void) => () => void
 }
 
-export type PrintPagePayload = {
-  dataUrl: string
-  width: number
-  height: number
-}
-
 export type BrowserExportAdapterOptions = {
   capturePng?: (element: HTMLElement) => Promise<string>
   captureJpeg?: (element: HTMLElement) => Promise<string>
-  printPage?: (payload: PrintPagePayload) => void | Promise<void>
+  /** Prints a complete HTML document (default: a hidden frame's `print()`). */
+  printDocument?: (html: string) => void | Promise<void>
+  /** Package / host CSS for printed pages (the editor passes its Shadow DOM styles). */
+  styles?: () => string
+  /** Append a timestamp to fetched image URLs so a stale cache is never captured (default true). */
+  cacheBust?: boolean
   /** Catalog fonts with `source` — embedded into raster export via fontEmbedCSS. */
   fonts?: () => OpenPagesFont[]
 }
@@ -50,7 +53,7 @@ export function createExporter(adapters: ExportAdapters = {}): Exporter {
         if (!adapters.print) {
           throw new Error('print adapter not configured')
         }
-        result = await adapters.print(options.element)
+        result = await adapters.print(options.element, options.pages ?? [options.element])
       } else if (format === 'png') {
         if (!options.element) {
           throw new Error('png export requires options.element')
@@ -66,7 +69,7 @@ export function createExporter(adapters: ExportAdapters = {}): Exporter {
         if (!adapters.toPdf) {
           throw new Error('pdf adapter not configured')
         }
-        result = await adapters.toPdf(options.element)
+        result = await adapters.toPdf(options.element, options.pages ?? [options.element])
       }
       const event: ExportEvent = { format, result }
       for (const listener of listeners) {
@@ -83,11 +86,15 @@ export function createExporter(adapters: ExportAdapters = {}): Exporter {
   }
 }
 
+/** Layout size (unaffected by canvas transforms such as panel focus); the rect only as fallback. */
 function elementSize(element: HTMLElement): { width: number; height: number } {
   const rect = element.getBoundingClientRect()
   return {
-    width: Math.max(1, Math.round(rect.width || element.clientWidth || 794)),
-    height: Math.max(1, Math.round(rect.height || element.clientHeight || 1123)),
+    width: Math.max(1, Math.round(element.offsetWidth || rect.width || element.clientWidth || 794)),
+    height: Math.max(
+      1,
+      Math.round(element.offsetHeight || rect.height || element.clientHeight || 1123),
+    ),
   }
 }
 
@@ -148,66 +155,71 @@ function pdfNumber(n: number): string {
   return String(Math.round(n * 10000) / 10000)
 }
 
+export type PdfJpegPage = {
+  jpeg: Uint8Array
+  /** CSS page box in px; the MediaBox is in PDF points. */
+  width: number
+  height: number
+}
+
 /**
- * Minimal PDF-1.4 embedding a JPEG (does not use window.print).
- * `widthPx`/`heightPx` are the CSS page box; MediaBox is in PDF points.
- * Image /Width /Height follow the JPEG SOF (e.g. css × pixelRatio).
+ * Minimal PDF-1.4 with one page per JPEG (does not use window.print). Each page's MediaBox is
+ * its CSS box in points; image /Width /Height follow the JPEG SOF (e.g. css × pixelRatio).
  */
-export function jpegBytesToPdfDataUrl(jpeg: Uint8Array, widthPx: number, heightPx: number): string {
+export function jpegPagesToPdfDataUrl(pages: PdfJpegPage[]): string {
   const encoder = new TextEncoder()
   const chunks: Uint8Array[] = []
   let size = 0
+  const offsets: number[] = []
 
   const pushStr = (value: string) => {
     const bytes = encoder.encode(value)
     chunks.push(bytes)
     size += bytes.length
   }
-
-  const pushBytes = (bytes: Uint8Array) => {
-    chunks.push(bytes)
-    size += bytes.length
-  }
-
-  const { width: imgW, height: imgH } = readJpegPixelSize(jpeg)
-  const pageW = pdfNumber(cssPxToPdfPt(Math.max(1, widthPx)))
-  const pageH = pdfNumber(cssPxToPdfPt(Math.max(1, heightPx)))
-  const content = `q ${pageW} 0 0 ${pageH} 0 0 cm /Im0 Do Q`
-  const offsets: number[] = []
-
-  pushStr('%PDF-1.4\n')
-
   const writeObj = (num: number, body: string, binary?: Uint8Array) => {
     offsets[num] = size
-    pushStr(`${num} 0 obj\n`)
-    pushStr(body)
+    pushStr(`${num} 0 obj\n${body}`)
     if (binary) {
-      pushBytes(binary)
+      chunks.push(binary)
+      size += binary.length
       pushStr('\nendstream\nendobj\n')
     } else {
       pushStr('\nendobj\n')
     }
   }
 
+  // 1 catalog, 2 page tree, then per page: page, content stream, image.
+  const pageObj = (k: number) => 3 + k * 3
+  pushStr('%PDF-1.4\n')
   writeObj(1, '<< /Type /Catalog /Pages 2 0 R >>')
-  writeObj(2, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>')
-  writeObj(
-    3,
-    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageW} ${pageH}] /Contents 4 0 R /Resources << /XObject << /Im0 5 0 R >> >> >>`,
-  )
-  writeObj(4, `<< /Length ${content.length} >>\nstream\n${content}\nendstream`)
-  writeObj(
-    5,
-    `<< /Type /XObject /Subtype /Image /Width ${imgW} /Height ${imgH} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >>\nstream\n`,
-    jpeg,
-  )
+  const kids = pages.map((_, k) => `${pageObj(k)} 0 R`).join(' ')
+  writeObj(2, `<< /Type /Pages /Kids [${kids}] /Count ${pages.length} >>`)
+  pages.forEach((page, k) => {
+    const { width: imgW, height: imgH } = readJpegPixelSize(page.jpeg)
+    const pageW = pdfNumber(cssPxToPdfPt(Math.max(1, page.width)))
+    const pageH = pdfNumber(cssPxToPdfPt(Math.max(1, page.height)))
+    const content = `q ${pageW} 0 0 ${pageH} 0 0 cm /Im0 Do Q`
+    const n = pageObj(k)
+    writeObj(
+      n,
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageW} ${pageH}] /Contents ${n + 1} 0 R /Resources << /XObject << /Im0 ${n + 2} 0 R >> >> >>`,
+    )
+    writeObj(n + 1, `<< /Length ${content.length} >>\nstream\n${content}\nendstream`)
+    writeObj(
+      n + 2,
+      `<< /Type /XObject /Subtype /Image /Width ${imgW} /Height ${imgH} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${page.jpeg.length} >>\nstream\n`,
+      page.jpeg,
+    )
+  })
 
+  const count = 3 + pages.length * 3
   const xrefStart = size
-  let xref = `xref\n0 6\n0000000000 65535 f \n`
-  for (let i = 1; i <= 5; i++) {
-    xref += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`
+  let xref = `xref\n0 ${count}\n0000000000 65535 f \n`
+  for (let n = 1; n < count; n++) {
+    xref += `${String(offsets[n]).padStart(10, '0')} 00000 n \n`
   }
-  xref += `trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF`
+  xref += `trailer\n<< /Size ${count} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF`
   pushStr(xref)
 
   const out = new Uint8Array(size)
@@ -216,17 +228,50 @@ export function jpegBytesToPdfDataUrl(jpeg: Uint8Array, widthPx: number, heightP
     out.set(chunk, offset)
     offset += chunk.length
   }
-
-  let binary = ''
-  for (let i = 0; i < out.length; i++) {
-    const byte = out[i]
-    if (byte === undefined) continue
-    binary += String.fromCharCode(byte)
-  }
-  return `data:application/pdf;base64,${btoa(binary)}`
+  return `data:application/pdf;base64,${bytesToBase64(out)}`
 }
 
-const captureOptions = { cacheBust: true, pixelRatio: 2 } as const
+/** Single-page PDF from one JPEG (see `jpegPagesToPdfDataUrl`). */
+export function jpegBytesToPdfDataUrl(jpeg: Uint8Array, widthPx: number, heightPx: number): string {
+  return jpegPagesToPdfDataUrl([{ jpeg, width: widthPx, height: heightPx }])
+}
+
+/** Editor chrome and guides: never part of an export, whatever the host CSS does. */
+const CHROME_SELECTOR = [
+  '.op-margin-guide',
+  '.op-guide',
+  '.op-snap-guide',
+  '.op-resize-handle',
+  '.op-text-chrome',
+  '.op-selection-chrome',
+  '.op-balloon-tail-handle',
+  '[data-op-text-caret]',
+  '[data-op-text-sel]',
+].join(', ')
+
+const isChrome = (node: Node) => node instanceof Element && node.matches(CHROME_SELECTOR)
+
+/**
+ * html-to-image rejects with a bare `Event` when an image cannot be fetched (cross-origin or
+ * unreachable). Turn that into an `Error` naming the first image that cannot be fetched.
+ */
+async function explainCaptureFailure(element: HTMLElement, error: unknown): Promise<Error> {
+  if (error instanceof Error) return error
+  const sources = Array.from(
+    element.querySelectorAll('img'),
+    (img) => img.getAttribute('src') ?? '',
+  )
+  for (const src of sources) {
+    if (!src || src.startsWith('data:') || src.startsWith('blob:')) continue
+    try {
+      const response = await fetch(src, { mode: 'cors' })
+      if (!response.ok) throw new Error(String(response.status))
+    } catch {
+      return new Error(`Image could not be exported (cross-origin or unreachable): ${src}`)
+    }
+  }
+  return new Error('Export failed: an image could not be loaded')
+}
 
 function cssFormatForFontSource(source: string): string {
   const s = source.toLowerCase()
@@ -284,6 +329,11 @@ export async function inlineFontSource(source: string): Promise<string> {
       return `data:${mime};base64,${bytesToBase64(bytes)}`
     })()
     inlinedFontSourceCache.set(source, pending)
+    // Keep successes only: a failed fetch must be retried on the next export.
+    const entry = pending
+    entry.catch(() => {
+      if (inlinedFontSourceCache.get(source) === entry) inlinedFontSourceCache.delete(source)
+    })
   }
   return pending
 }
@@ -325,26 +375,60 @@ export async function fontEmbedCSSFromFontsInlined(fonts: OpenPagesFont[]): Prom
   return rules.join('\n')
 }
 
-async function captureOpts(fonts?: () => OpenPagesFont[]) {
-  const fontEmbedCSS = await fontEmbedCSSFromFontsInlined(fonts?.() ?? [])
-  return fontEmbedCSS ? { ...captureOptions, fontEmbedCSS } : { ...captureOptions }
+async function captureOpts(options: BrowserExportAdapterOptions) {
+  const fontEmbedCSS = await fontEmbedCSSFromFontsInlined(options.fonts?.() ?? [])
+  return {
+    pixelRatio: 2,
+    cacheBust: options.cacheBust ?? true,
+    filter: (node: HTMLElement) => !isChrome(node),
+    ...(fontEmbedCSS ? { fontEmbedCSS } : {}),
+  }
 }
 
-async function defaultCapturePng(
-  element: HTMLElement,
-  fonts?: () => OpenPagesFont[],
-): Promise<string> {
-  return toPng(element, await captureOpts(fonts))
+async function capture(element: HTMLElement, run: () => Promise<string>): Promise<string> {
+  try {
+    return await run()
+  } catch (error) {
+    throw await explainCaptureFailure(element, error)
+  }
 }
 
-async function defaultCaptureJpeg(
-  element: HTMLElement,
-  fonts?: () => OpenPagesFont[],
-): Promise<string> {
-  return toJpeg(element, { ...(await captureOpts(fonts)), quality: 0.92 })
+/** Page box of a page element: its inline size (copies are detached), else the layout size. */
+function pageSize(element: HTMLElement): { width: number; height: number } {
+  const width = Number.parseFloat(element.style.width)
+  const height = Number.parseFloat(element.style.height)
+  if (width > 0 && height > 0) return { width, height }
+  return elementSize(element)
 }
 
-export async function printPageImage(payload: PrintPagePayload): Promise<void> {
+/**
+ * Print document for `pages`: each page's DOM (vector text) in export mode on its own sheet,
+ * with a named `@page` of the page's size; `css` styles the page markup.
+ */
+export function printDocumentHtml(pages: HTMLElement[], css: string): string {
+  const rules: string[] = []
+  const sheets: string[] = []
+  pages.forEach((page, i) => {
+    const { width, height } = pageSize(page)
+    rules.push(`@page op-page-${i} { size: ${width}px ${height}px; margin: 0; }`)
+    const copy = page.cloneNode(true) as HTMLElement
+    copy.classList.add('op-exporting')
+    for (const chrome of copy.querySelectorAll(CHROME_SELECTOR)) chrome.remove()
+    sheets.push(`<div class="op-print-sheet" style="page: op-page-${i}">${copy.outerHTML}</div>`)
+  })
+  return `<!doctype html><html><head><meta charset="utf-8"><title>OpenPages</title>
+<style>
+${css}
+${rules.join('\n')}
+html, body { margin: 0; padding: 0; background: #fff; }
+.op-print-sheet { break-after: page; }
+.op-print-sheet:last-child { break-after: auto; }
+.op-print-sheet > .op-page { position: relative; margin: 0; box-shadow: none; }
+</style></head><body>${sheets.join('')}</body></html>`
+}
+
+/** Prints `html` from a hidden frame (never the host window), once its fonts are ready. */
+export async function printInFrame(html: string): Promise<void> {
   const iframe = document.createElement('iframe')
   iframe.setAttribute('data-op-print-frame', '')
   iframe.style.position = 'fixed'
@@ -354,44 +438,25 @@ export async function printPageImage(payload: PrintPagePayload): Promise<void> {
   iframe.style.height = '0'
   iframe.style.border = '0'
   document.body.appendChild(iframe)
-
   const frameDoc = iframe.contentDocument
   const frameWin = iframe.contentWindow
   if (!frameDoc || !frameWin) {
     iframe.remove()
     throw new Error('print frame unavailable')
   }
-
   frameDoc.open()
-  frameDoc.write(`<!doctype html><html><head><title>OpenPages</title>
-<style>
-  @page { margin: 0; }
-  html, body { margin: 0; padding: 0; }
-  img { display: block; width: ${payload.width}px; height: ${payload.height}px; max-width: 100%; }
-</style></head><body>
-<img src="${payload.dataUrl}" width="${payload.width}" height="${payload.height}" alt="" />
-</body></html>`)
+  frameDoc.write(html)
   frameDoc.close()
-
-  await new Promise<void>((resolve, reject) => {
-    const img = frameDoc.querySelector('img')
-    const run = () => {
-      try {
-        frameWin.focus()
-        frameWin.print()
-        resolve()
-      } catch (error) {
-        reject(error)
-      }
-    }
-    if (img && !img.complete) {
-      img.onload = () => run()
-      img.onerror = () => reject(new Error('print image failed to load'))
-    } else {
-      run()
-    }
-  })
-
+  await frameDoc.fonts?.ready
+  await Promise.all(
+    Array.from(frameDoc.images, (img) =>
+      img.complete
+        ? undefined
+        : new Promise((resolve) => img.addEventListener('load', resolve, { once: true })),
+    ),
+  )
+  frameWin.focus()
+  frameWin.print()
   window.setTimeout(() => iframe.remove(), 500)
 }
 
@@ -399,21 +464,28 @@ export function createBrowserExportAdapters(
   options: BrowserExportAdapterOptions = {},
 ): ExportAdapters {
   const fonts = options.fonts
-  const capturePng = options.capturePng ?? ((el) => defaultCapturePng(el, fonts))
-  const captureJpeg = options.captureJpeg ?? ((el) => defaultCaptureJpeg(el, fonts))
-  const printPage = options.printPage ?? printPageImage
+  const capturePng =
+    options.capturePng ??
+    ((el: HTMLElement) => capture(el, async () => toPng(el, await captureOpts(options))))
+  const captureJpeg =
+    options.captureJpeg ??
+    ((el: HTMLElement) =>
+      capture(el, async () => toJpeg(el, { ...(await captureOpts(options)), quality: 0.92 })))
+  const printDocument = options.printDocument ?? printInFrame
 
   return {
-    print: async (element) => {
-      const dataUrl = await capturePng(element)
-      const { width, height } = elementSize(element)
-      await printPage({ dataUrl, width, height })
+    print: async (element, pages = [element]) => {
+      const css = [options.styles?.() ?? '', fontEmbedCSSFromFonts(fonts?.() ?? [])].join('\n')
+      await printDocument(printDocumentHtml(pages, css))
     },
     toPng: (element) => capturePng(element),
-    toPdf: async (element) => {
-      const jpegUrl = await captureJpeg(element)
-      const { width, height } = elementSize(element)
-      return jpegBytesToPdfDataUrl(dataUrlToBytes(jpegUrl), width, height)
+    toPdf: async (element, pages = [element]) => {
+      const captured: PdfJpegPage[] = []
+      for (const page of pages) {
+        const jpeg = dataUrlToBytes(await captureJpeg(page))
+        captured.push({ jpeg, ...pageSize(page) })
+      }
+      return jpegPagesToPdfDataUrl(captured)
     },
   }
 }

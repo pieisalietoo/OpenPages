@@ -49,9 +49,13 @@ const demoI18n = createI18n({
 // --- Layout showcase tab ---
 const blank = createDocument({ title: 'Blank' })
 const newspaper = createNewspaperDemoDocument()
-const feature = createFeatureDemoDocument()
+const feature = createFeatureDemoDocument({
+  imageUrl: 'https://picsum.photos/seed/openpages/496/336',
+})
 const htmlShowcase = createHtmlShowcaseDocument()
-const dataBound = createDataBoundDocument()
+const dataBound = createDataBoundDocument({
+  imageUrl: 'https://picsum.photos/seed/openpages-bind/480/320',
+})
 
 const layouts = createLayoutLibrary({
   layouts: [

@@ -14,6 +14,7 @@ import {
   FileUp,
   Group,
   Image,
+  Layers,
   LayoutTemplate,
   Lock,
   LockOpen,
@@ -42,7 +43,7 @@ import {
 } from 'vue'
 import { POPOVER_MIN_WIDTH_PX, shouldAlignPopoverEnd } from '../tooling/popover-align'
 import type { ToolbarEntry } from '../tooling/toolbar-order'
-import type { ToolDefinition, ToolId, ToolScope } from '../tooling/tools'
+import { POPOVER_TOOLS, type ToolDefinition, type ToolId, type ToolScope } from '../tooling/tools'
 
 /** Host-provided icon components keyed like built-in Lucide keys (`sparkles`, …). */
 export type ToolbarIconMap = Record<string, Component>
@@ -105,6 +106,7 @@ const BUILTIN_ICON_MAP: Record<string, LucideIcon | typeof TextSquare> = {
   settings: Settings,
   plus: SquarePlus,
   magnet: Magnet,
+  layers: Layers,
   printer: Printer,
   image: Image,
   'file-text': FileText,
@@ -175,20 +177,7 @@ watch(
   { flush: 'post' },
 )
 
-const popoverTools = new Set<ToolId>([
-  'layout.select',
-  'layout.save',
-  'layout.exportJson',
-  'layout.importJson',
-  'fonts.manage',
-  'page.setup',
-  'section.add',
-  'section.style',
-  'section.font',
-  'section.image',
-  'section.columns',
-  'section.runaround',
-])
+const popoverTools = POPOVER_TOOLS
 
 const toggleTools = new Set<ToolId>([
   'view.magnet',
@@ -226,6 +215,8 @@ function isToggle(id: ToolId): boolean {
     role="toolbar"
     :aria-label="`${scope} tools`"
   >
+    <!-- Type-specific tools from the host component, first in the row (e.g. panel tools). -->
+    <slot name="leading" />
     <template v-for="(entry, index) in entries" :key="`${entry.kind}-${index}`">
       <span
         v-if="entry.kind === 'sep'"

@@ -1,11 +1,13 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
-import { nextTick } from 'vue'
+import { nextTick, toRaw } from 'vue'
 import OpenPagesEditor from '../src/components/OpenPagesEditor.vue'
 import OpenPagesRenderer from '../src/components/OpenPagesRenderer.vue'
 import { createDocument } from '../src/model/document'
+import { createDocumentHistory } from '../src/model/document-history'
 import { createHistory } from '../src/model/history'
 import { createLayoutLibrary } from '../src/model/layouts'
+import { type ApplyOpResult, createOpsSession, type DocumentOp } from '../src/model/ops'
 import { addTextSection } from '../src/model/section'
 
 function firstPage(doc: ReturnType<typeof createDocument>) {
@@ -147,11 +149,19 @@ describe('document history', () => {
     })
     expect(wrapper.props('modelValue').pages[0]?.sections[0]?.x).toBe(11)
 
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }))
+    wrapper
+      .get('[data-op-editor]')
+      .element.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, composed: true }),
+      )
     await nextTick()
     expect(wrapper.props('modelValue').pages[0]?.sections[0]?.x).toBe(10)
 
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'y', ctrlKey: true, bubbles: true }))
+    wrapper
+      .get('[data-op-editor]')
+      .element.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'y', ctrlKey: true, bubbles: true, composed: true }),
+      )
     await nextTick()
     expect(wrapper.props('modelValue').pages[0]?.sections[0]?.x).toBe(11)
     wrapper.unmount()
@@ -231,7 +241,11 @@ describe('document history', () => {
       21,
     )
 
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }))
+    wrapper
+      .get('[data-op-editor]')
+      .element.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, composed: true }),
+      )
     await nextTick()
 
     expect(layouts.getActive()?.name).toBe('Feature')
@@ -240,6 +254,150 @@ describe('document history', () => {
       20,
     )
     expect(wrapper.props('modelValue').meta.title).not.toBe('Blank')
+    wrapper.unmount()
+  })
+})
+
+describe('R6.2 one history for editor and host', () => {
+  type EditorVm = {
+    undo(): void
+    redo(): void
+    canUndo(): boolean
+    canRedo(): boolean
+    applyOps(ops: DocumentOp[]): ApplyOpResult[]
+    selection: { selectedSectionIds: string[] }
+  }
+
+  function setup(extra: Record<string, unknown> = {}) {
+    const doc = createDocument({ title: 'Shared' })
+    const page = firstPage(doc)
+    const section = addTextSection(page, { x: 10, y: 10, width: 100, height: 40, content: 'Hi' })
+    const wrapper = mount(OpenPagesEditor, {
+      props: {
+        modelValue: doc,
+        'onUpdate:modelValue': (value: typeof doc) => {
+          void wrapper.setProps({ modelValue: value })
+        },
+        ...extra,
+      },
+      attachTo: document.body,
+    })
+    return { doc, page, section, wrapper, vm: wrapper.vm as unknown as EditorVm }
+  }
+
+  async function nudge(wrapper: ReturnType<typeof setup>['wrapper'], id: string) {
+    await wrapper
+      .get(`[data-op-section="${id}"]`)
+      .trigger('pointerdown', { button: 0, clientX: 10, clientY: 10 })
+    await wrapper.get('[data-op-renderer]').trigger('keydown', { key: 'ArrowRight', ctrlKey: true })
+  }
+
+  const addPanel = (pageId: string): DocumentOp => ({
+    type: 'addPanel',
+    pageId,
+    x: 0,
+    y: 300,
+    width: 50,
+    height: 50,
+  })
+
+  it('editor applyOps and a UI change undo in reverse order, in place', async () => {
+    const { doc, page, section, wrapper, vm } = setup()
+    await nextTick()
+    expect(vm.applyOps([addPanel(page.id)]).every((r) => r.ok)).toBe(true)
+    await nudge(wrapper, section.id)
+    expect([page.sections.length, section.x]).toEqual([2, 11])
+    vm.undo()
+    await nextTick()
+    expect(toRaw(wrapper.props('modelValue'))).toBe(doc)
+    expect(doc.pages[0].sections.map((s) => [s.type, s.x])).toEqual([
+      ['text', 10],
+      ['panel', 0],
+    ])
+    vm.undo()
+    await nextTick()
+    expect(doc.pages[0].sections.map((s) => s.type)).toEqual(['text'])
+    expect(vm.canUndo()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('a host DocumentHistory shared with createOpsSession is one stack', async () => {
+    const doc = createDocument({ title: 'Host' })
+    const page = firstPage(doc)
+    const section = addTextSection(page, { x: 10, y: 10, width: 100, height: 40, content: 'Hi' })
+    const history = createDocumentHistory(doc)
+    const session = createOpsSession(doc, { history })
+    const wrapper = mount(OpenPagesEditor, {
+      props: { modelValue: doc, history },
+      attachTo: document.body,
+    })
+    await nextTick()
+    session.apply(addPanel(page.id))
+    await nudge(wrapper, section.id)
+    session.undo()
+    expect(doc.pages[0].sections.map((s) => [s.type, s.x])).toEqual([
+      ['text', 10],
+      ['panel', 0],
+    ])
+    ;(wrapper.vm as unknown as EditorVm).undo()
+    expect(doc.pages[0].sections).toHaveLength(1)
+    expect(history.canUndo()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('emits historyChange with the stack state', async () => {
+    const { section, wrapper, vm } = setup()
+    await nextTick()
+    await nudge(wrapper, section.id)
+    expect(wrapper.emitted('historyChange')?.at(-1)).toEqual([{ canUndo: true, canRedo: false }])
+    vm.undo()
+    expect(wrapper.emitted('historyChange')?.at(-1)).toEqual([{ canUndo: false, canRedo: true }])
+    wrapper.unmount()
+  })
+
+  it('undo keeps the selected ids that still exist', async () => {
+    const { page, section, wrapper, vm } = setup()
+    await nextTick()
+    await nudge(wrapper, section.id)
+    vm.undo()
+    await nextTick()
+    expect(vm.selection.selectedSectionIds).toEqual([section.id])
+    vm.redo()
+    const [result] = vm.applyOps([addPanel(page.id)])
+    const panelId = result.ok && 'section' in result ? result.section.id : ''
+    vm.selection.selectedSectionIds.splice(0, Infinity, section.id, panelId)
+    vm.undo()
+    await nextTick()
+    expect(vm.selection.selectedSectionIds).toEqual([section.id])
+    wrapper.unmount()
+  })
+
+  it('replacing the model resets the history', async () => {
+    const { section, wrapper, vm } = setup()
+    await nextTick()
+    await nudge(wrapper, section.id)
+    expect(vm.canUndo()).toBe(true)
+    await wrapper.setProps({ modelValue: createDocument({ title: 'New' }) })
+    expect(vm.canUndo()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('a snapshot that fails to restore shows the error message and keeps the document', async () => {
+    const doc = createDocument({ title: 'Broken' })
+    const real = createDocumentHistory(doc)
+    const history = {
+      ...real,
+      undo: () => {
+        throw new Error('bad snapshot')
+      },
+    }
+    const { section, wrapper, vm } = setup({ history })
+    await nextTick()
+    await nudge(wrapper, section.id)
+    vm.undo()
+    await nextTick()
+    expect(section.x).toBe(11)
+    expect(wrapper.get('[data-op-error]').text()).toContain('Undo')
     wrapper.unmount()
   })
 })

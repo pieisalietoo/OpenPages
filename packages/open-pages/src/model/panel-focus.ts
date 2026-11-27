@@ -1,4 +1,5 @@
 import type { Page } from './document'
+import type { Section } from './section'
 
 export type PanelBox = {
   x: number
@@ -20,9 +21,31 @@ export type PanelFocusTransform = {
   transformOrigin: string
 }
 
-/** While focused, only the focused panel may be selected. */
-export function canSelectWhileFocused(focusPanelId: string | null, sectionId: string): boolean {
-  return focusPanelId === null || focusPanelId === sectionId
+/** Screen-pixel distance → page units for the current canvas scale. */
+export function clientToPageDelta(delta: number, scale: number): number {
+  return delta / (scale || 1)
+}
+
+/** While focused, only the focused panel and its children are selectable. */
+export function canSelectWhileFocused(
+  page: { sections: Section[] },
+  focusPanelId: string | null,
+  sectionId: string,
+): boolean {
+  if (focusPanelId === null || sectionId === focusPanelId) return true
+  return page.sections.some((s) => s.id === sectionId && s.parentId === focusPanelId)
+}
+
+/** Sections that may be moved / resized / deleted while focused: children only. */
+export function canEditGeometryWhileFocused(
+  page: { sections: Section[] },
+  focusPanelId: string | null,
+  sectionId: string,
+): boolean {
+  return (
+    focusPanelId === null ||
+    (sectionId !== focusPanelId && canSelectWhileFocused(page, focusPanelId, sectionId))
+  )
 }
 
 /** Convert a page-space point into coordinates local to the panel origin. */

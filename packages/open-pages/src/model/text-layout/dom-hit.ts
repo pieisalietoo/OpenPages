@@ -47,7 +47,7 @@ function rangeWidth(range: Range): number {
 }
 
 /** Width from start of the line's text through plain `end` (across run spans). */
-function prefixWidthInLine(lineEl: HTMLElement, end: number): number {
+function prefixWidthInLine(lineEl: HTMLElement, end: number, scale = 1): number {
   const first = firstTextNode(lineEl)
   if (!first) return 0
   const clamped = Math.max(0, end)
@@ -57,7 +57,7 @@ function prefixWidthInLine(lineEl: HTMLElement, end: number): number {
   const range = lineEl.ownerDocument.createRange()
   range.setStart(first, 0)
   range.setEnd(endPt.node, endPt.offset)
-  return rangeWidth(range)
+  return rangeWidth(range) / scale
 }
 
 function linePlainLength(lineEl: HTMLElement, layoutLine?: LaidOutLine): number {
@@ -79,20 +79,25 @@ function domWidthsUsable(lineEl: HTMLElement, layoutLine?: LaidOutLine): boolean
   return true
 }
 
-function offsetInLineDom(lineEl: HTMLElement, localX: number, layoutLine?: LaidOutLine): number {
+function offsetInLineDom(
+  lineEl: HTMLElement,
+  localX: number,
+  layoutLine?: LaidOutLine,
+  scale = 1,
+): number {
   const len = linePlainLength(lineEl, layoutLine)
   if (len === 0 || localX <= 0) return 0
   let lo = 0
   let hi = len
   while (lo < hi) {
     const mid = Math.ceil((lo + hi) / 2)
-    const w = prefixWidthInLine(lineEl, mid)
+    const w = prefixWidthInLine(lineEl, mid, scale)
     if (w <= localX) lo = mid
     else hi = mid - 1
   }
   if (lo < len) {
-    const w0 = prefixWidthInLine(lineEl, lo)
-    const w1 = prefixWidthInLine(lineEl, lo + 1)
+    const w0 = prefixWidthInLine(lineEl, lo, scale)
+    const w1 = prefixWidthInLine(lineEl, lo + 1, scale)
     if (localX - w0 > w1 - localX) lo += 1
   }
   return lo
@@ -125,6 +130,8 @@ function offsetInTextFallback(
 export interface DomHitFallback {
   measure: MeasureFn
   style: TextMeasureStyle
+  /** Canvas scale (focus mode): screen distances are divided by it. Default 1. */
+  scale?: number
 }
 
 function pickLineEl(lineEls: HTMLElement[], clientX: number, clientY: number): HTMLElement {
@@ -211,7 +218,7 @@ function localOffsetInLine(
 ): number {
   // Prefer CSS Range widths across the whole line (run spans included).
   if (domWidthsUsable(best, layoutLine)) {
-    return offsetInLineDom(best, localX, layoutLine)
+    return offsetInLineDom(best, localX, layoutLine, fallback?.scale)
   }
   if (layoutLine && fallback) {
     return offsetInTextFallback(
@@ -253,8 +260,9 @@ export function hitTestClientPoint(
   const layoutLine =
     lines && bestIndex >= 0 && bestIndex < lines.length ? lines[bestIndex] : undefined
 
-  // List-marker gutter is padding — glyph measure is relative to the text start.
-  const localX = clientX - best.getBoundingClientRect().left - padLeftPx(best)
+  // List-marker gutter is padding — glyph measure is relative to the text start (page units).
+  const scale = fallback?.scale || 1
+  const localX = (clientX - best.getBoundingClientRect().left) / scale - padLeftPx(best)
   const textNode = firstTextNode(best)
   const text = layoutLine?.text ?? textNode?.data ?? best.textContent ?? ''
   const local = localOffsetInLine(best, layoutLine, localX, text, fallback)
@@ -290,8 +298,9 @@ export function caretLeftInLineEl(
   layoutLine?: LaidOutLine,
 ): number {
   const pad = padLeftPx(lineEl)
+  const scale = fallback?.scale || 1
   if (domWidthsUsable(lineEl, layoutLine)) {
-    return pad + prefixWidthInLine(lineEl, localOffset)
+    return pad + prefixWidthInLine(lineEl, localOffset, scale)
   }
   const textNode = firstTextNode(lineEl)
   if (!textNode) return pad
@@ -302,5 +311,5 @@ export function caretLeftInLineEl(
     const src = layoutLine?.text ?? textNode.data
     return pad + measurePlainPrefix(src, localOffset, fallback.measure, style, layoutLine?.runs)
   }
-  return pad + prefixWidthInLine(lineEl, localOffset)
+  return pad + prefixWidthInLine(lineEl, localOffset, scale)
 }

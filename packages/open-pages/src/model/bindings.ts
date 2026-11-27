@@ -3,8 +3,16 @@ import { addHeadlineSection, addImageSection, addTextSection } from './section'
 
 export type DocumentData = Record<string, string>
 
-export function resolveTemplate(template: string, data: DocumentData): string {
-  return template.replace(/\{\{(\w+)\}\}/g, (_match, key: string) => data[key] ?? '')
+/** Replaces `{{key}}` with `builtins[key]` (reserved tokens, e.g. `page`), else `data[key]`, else ''. */
+export function resolveTemplate(
+  template: string,
+  data: DocumentData,
+  builtins: Record<string, string> = {},
+): string {
+  return template.replace(
+    /\{\{(\w+)\}\}/g,
+    (_match, key: string) => (Object.hasOwn(builtins, key) ? builtins[key] : data[key]) ?? '',
+  )
 }
 
 export interface DataBoundDefaults {
@@ -17,7 +25,7 @@ export interface DataBoundDefaults {
 export function createDataBoundDocument(defaults: DataBoundDefaults = {}): OpenPagesDocument {
   const doc = createDocument({ title: 'Data Bound' })
   doc.data = {
-    imageUrl: defaults.imageUrl ?? 'https://picsum.photos/seed/openpages-bind/480/320',
+    imageUrl: defaults.imageUrl ?? '',
     bodyText: defaults.bodyText ?? 'Body copy comes from the model variable bodyText.',
     snippet: defaults.snippet ?? 'snippet',
   }

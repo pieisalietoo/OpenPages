@@ -60,6 +60,10 @@
   cursor: pointer;
 }
 
+.op-renderer[data-op-readonly] .op-section {
+  cursor: default;
+}
+
 .op-section.is-hovered {
   outline: 1px solid color-mix(in srgb, var(--op-selection) 55%, transparent);
 }
@@ -184,6 +188,30 @@
   height: 100%;
 }
 
+/* Image frame with no source yet: neutral fill with a diagonal cross (authoring aid). */
+.op-section-image-placeholder {
+  width: 100%;
+  height: 100%;
+  background-color: #eef0f3;
+  background-image:
+    linear-gradient(
+      to top right,
+      transparent calc(50% - 0.5px),
+      #c3c8d0 50%,
+      transparent calc(50% + 0.5px)
+    ),
+    linear-gradient(
+      to bottom right,
+      transparent calc(50% - 0.5px),
+      #c3c8d0 50%,
+      transparent calc(50% + 0.5px)
+    );
+}
+
+.op-page.op-exporting .op-section-image-placeholder {
+  visibility: hidden;
+}
+
 .op-section-panel {
   width: 100%;
   height: 100%;
@@ -217,6 +245,28 @@
   height: 100%;
   box-sizing: border-box;
   pointer-events: none;
+}
+
+.op-balloon-shape {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.op-balloon-tail-handle {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  padding: 0;
+  border: 1px solid var(--op-selection);
+  border-radius: 50%;
+  background: #fff;
+  box-sizing: border-box;
+  cursor: move;
+  z-index: 20;
 }
 
 .op-resize-handle {
@@ -984,4 +1034,84 @@
 
 .op-text-chrome input[type="number"] {
   width: 3.2rem;
+}
+
+/* Layers panel (R8.3) */
+.op-layers {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  min-width: 16rem;
+  max-height: 20rem;
+  overflow-y: auto;
+}
+
+.op-layer {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+  padding: 0.1rem 0.25rem;
+  border-radius: 3px;
+}
+
+.op-layer.is-selected {
+  background: color-mix(in srgb, var(--op-selection) 18%, transparent);
+}
+
+.op-layer.is-hidden .op-layer-name {
+  opacity: 0.5;
+}
+
+.op-layer-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0.15rem 0.25rem;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.op-layer-type {
+  margin-right: 0.35rem;
+  opacity: 0.6;
+  font-size: 0.85em;
+}
+
+.op-layer-btn {
+  display: inline-flex;
+  padding: 0.15rem;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.op-layer-btn:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.op-layer-icon {
+  width: 14px;
+  height: 14px;
+}
+
+/* Panel tools (R8.2): first group of the selection bar row. */
+.op-panel-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  align-items: center;
+}
+
+/* Off-screen copies of every page while a multi-page export captures them (R10.2). */
+.op-export-stage {
+  position: fixed;
+  left: -100000px;
+  top: 0;
+  pointer-events: none;
 }

@@ -53,6 +53,35 @@ export function createFixedMeasurer(em = 0.5): MeasureFn {
   return (text, style) => text.length * style.fontSize * em
 }
 
+export type CachedMeasureFn = MeasureFn & {
+  /** Forget every width (fonts changed). */
+  clear(): void
+}
+
+/**
+ * Memoizes `inner` per text + style; call `clear()` when fonts load or change. Line breaking
+ * measures many prefixes, so past `limit` entries the cache starts over.
+ */
+export function createCachedMeasurer(
+  inner: MeasureFn,
+  options: { limit?: number } = {},
+): CachedMeasureFn {
+  const limit = options.limit ?? 50_000
+  const cache = new Map<string, number>()
+  const measure = ((text, style) => {
+    const key = `${style.fontBold ? 1 : 0}${style.fontItalic ? 1 : 0}|${style.fontSize}|${style.fontFamily}|${text}`
+    let width = cache.get(key)
+    if (width === undefined) {
+      width = inner(text, style)
+      if (cache.size >= limit) cache.clear()
+      cache.set(key, width)
+    }
+    return width
+  }) as CachedMeasureFn
+  measure.clear = () => cache.clear()
+  return measure
+}
+
 export function createCanvasMeasurer(): MeasureFn {
   let canvas: HTMLCanvasElement | null = null
   let ctx: CanvasRenderingContext2D | null = null

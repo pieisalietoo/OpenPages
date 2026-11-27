@@ -54,7 +54,11 @@ describe('toolbar menus dismiss', () => {
     await wrapper.get('[data-op-tool="section.add"]').trigger('click')
     expect(wrapper.find('[data-op-popover="section.add"]').exists()).toBe(true)
 
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    wrapper
+      .get('[data-op-editor]')
+      .element.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }),
+      )
     await nextTick()
     expect(wrapper.find('[data-op-popover="section.add"]').exists()).toBe(false)
 
@@ -83,7 +87,11 @@ describe('toolbar menus dismiss', () => {
       true,
     )
 
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    wrapper
+      .get('[data-op-editor]')
+      .element.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }),
+      )
     await nextTick()
     expect(wrapper.find('[data-op-selection-chrome]').exists()).toBe(false)
 
@@ -111,14 +119,22 @@ describe('toolbar menus dismiss', () => {
     await wrapper.get('[data-op-tool="section.style"]').trigger('click')
     expect(wrapper.find('[data-op-popover="section.style"]').exists()).toBe(true)
 
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    wrapper
+      .get('[data-op-editor]')
+      .element.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }),
+      )
     await nextTick()
     expect(wrapper.find('[data-op-popover="section.style"]').exists()).toBe(false)
     expect(wrapper.find('[data-op-selection-chrome] [data-op-toolbar="selection"]').exists()).toBe(
       true,
     )
 
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    wrapper
+      .get('[data-op-editor]')
+      .element.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }),
+      )
     await nextTick()
     expect(wrapper.find('[data-op-selection-chrome]').exists()).toBe(false)
 
@@ -147,7 +163,11 @@ describe('selection Delete key', () => {
     })
     expect(page.sections.map((s) => s.id)).toEqual([section.id])
 
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }))
+    wrapper
+      .get('[data-op-editor]')
+      .element.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, composed: true }),
+      )
     await nextTick()
     expect(page.sections).toEqual([])
     expect(wrapper.find('[data-op-selection-chrome]').exists()).toBe(false)

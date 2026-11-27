@@ -2,7 +2,7 @@ import { createDocument, type OpenPagesDocument } from './document'
 import { addHeadlineSection, addImageSection, addPanelSection, addTextSection } from './section'
 
 /** Sample document for manual QA / demo of shipped section features. */
-export function createFeatureDemoDocument(): OpenPagesDocument {
+export function createFeatureDemoDocument(options: { imageUrl?: string } = {}): OpenPagesDocument {
   const doc = createDocument({ title: 'Feature Lab' })
   const page = doc.pages[0]
   if (!page) {
@@ -27,7 +27,7 @@ export function createFeatureDemoDocument(): OpenPagesDocument {
     y: 72,
     width: 248,
     height: 168,
-    src: 'https://picsum.photos/seed/openpages/496/336',
+    src: options.imageUrl ?? '',
     alt: 'Sample newspaper photograph',
     fit: 'cover',
   })

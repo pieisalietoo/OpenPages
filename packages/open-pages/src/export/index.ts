@@ -4,6 +4,7 @@ export type {
   Exporter,
   ExportFormat,
   ExportOptions,
+  PdfJpegPage,
 } from './exporters'
 export {
   createBrowserExportAdapters,
@@ -12,5 +13,8 @@ export {
   fontEmbedCSSFromFontsInlined,
   inlineFontSource,
   jpegBytesToPdfDataUrl,
+  jpegPagesToPdfDataUrl,
+  printDocumentHtml,
+  printInFrame,
   readJpegPixelSize,
 } from './exporters'

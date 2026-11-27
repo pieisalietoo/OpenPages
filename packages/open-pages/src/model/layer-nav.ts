@@ -15,6 +15,7 @@ export type LayerDescriptor = {
   hidden: boolean
   locked: boolean
   groupId?: string
+  parentId?: string
 }
 
 export type PageLayers = {
@@ -39,6 +40,7 @@ export function listPageLayers(page: PageLayers): LayerDescriptor[] {
     hidden: Boolean(section.hidden),
     locked: Boolean(section.locked),
     groupId: section.groupId ?? undefined,
+    parentId: section.parentId ?? undefined,
   }))
 }
 

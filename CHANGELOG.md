@@ -5,6 +5,52 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] - 2026-11-25
+
+Documents are now saved as **schema v3**. `parseDocument` migrates v1 / v2 documents on load without moving anything on the page; save them to keep them at v3 (v2 readers cannot open v3). See the package README, "Document schema (v3)".
+
+### Breaking
+
+- `addSection` returns `Section | null`: adding a panel while a panel is focused is refused (`null`), because panels do not nest.
+
+### Added
+
+- Section types: balloon, pull-quote, byline, rule and folio. Balloon, pull-quote, byline and folio are full text sections; balloons have shapes (ellipse, rounded, cloud) and speech / thought tails with a drag handle; `{{page}}` / `{{pages}}` builtins (folio default `{{page}}`).
+- Comic layout presets (2x2, 2x3, 3x3, widescreen, splash + inset): `listLayoutPresets`, `applyLayoutPreset`.
+- Containment: sections nest inside comic panels (`parentId`, local coordinates); panels clip their children (`clipContent`, `setPanelClipContent`); dropping or releasing a section inside a panel adopts it (Alt keeps the current parent); delete / duplicate of a panel include its children.
+- Panel flow: a row / column tree per page (`panelFlow`) with `mergePanels`, `splitPanel`, `addPanelInFlow`, `removePanelFromFlow`, `detachPanelFromFlow`, `attachPanelToFlow`, `reflowPagePanels`; layout presets build the tree.
+- Panel focus: `enterPanelFocus(id)` / `exitPanelFocus()` zoom on one panel to edit its content; `panel-focus-enter` / `panel-focus-exit` events.
+- Image assets: `doc.assets` stores each image once (`assetId`); editor prop `assetAdapter` uploads dropped and chosen images (default: data URL); `insertImageFromSrc`; orphan assets are pruned.
+- Image content pan / zoom inside its frame (`contentOffsetX`, `contentOffsetY`, `contentScale`; in the editor Alt + arrows pan, Alt + `+` / `-` zoom).
+- Image settings popover: set the source by URL or file upload.
+- Document ops: `DocumentOp`, `applyOp` / `applyOps`, `createOpsSession`.
+- Shared undo history: `history` prop, exposed `undo` / `redo` / `canUndo` / `canRedo` / `applyOps`, `historyChange` event; typing is grouped per edit session.
+- Layer navigator: `listPageLayers` and layer ops (`layerBringForward`, `layerBringToFront`, `layerSendBackward`, `layerSendToBack`, `layerSetHidden`, `layerSetLocked`).
+- Editor UI: layout preset picker (page menu and page setup), panel tools in the selection toolbar, layers popover (tree, order, visibility, lock), group selection and multi-section drag.
+- `readonly` prop on `OpenPagesRenderer`.
+- `error` event, with a dismissible message in the editor chrome, for invalid host `json`, history restore and export failures.
+- Editor prop `exportCacheBust`.
+
+### Changed
+
+- Print uses the browser print of all pages (vector text, page size respected, chrome hidden) instead of a PNG in an iframe.
+- PDF export has one page per document page.
+- PNG / PDF export embeds catalog custom fonts, including remote font files.
+- Keyboard shortcuts act only on events from inside the editor, never from inputs or other editors.
+- A new image section starts empty with a placeholder (no remote sample URL).
+- Undo keeps the selection (ids that still exist).
+- `update:json` is emitted only on committed changes and only when `json` is bound; drag frames are not serialized.
+- Text layout caches measurements and relayouts only the sections a change affects.
+
+### Fixed
+
+- Text paint no longer drifts from the laid-out line after newlines in inline runs or mid-word soft breaks.
+- PDF pages keep their size on small-screen viewers.
+- Delete while editing text no longer deletes the section.
+- Duplicating a section keeps every type-specific field (image transform, panel clipping).
+- Font inlining for export retries fonts whose fetch failed.
+- Cross-origin image failures during export are reported instead of producing a blank capture.
+
 ## [0.6.0] - 2026-10-11
 
 ### Added
@@ -102,6 +148,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Host chrome: fonts catalog, i18n (`en` / `it`), layout library, export hooks (print / PNG / PDF).
 - Published `dist` build: ESM bundle, compiled CSS, and TypeScript declarations.
 
+[0.7.0]: https://github.com/pieisalietoo/OpenPages/releases/tag/v0.7.0
 [0.6.0]: https://github.com/pieisalietoo/OpenPages/releases/tag/v0.6.0
 [0.5.0]: https://github.com/pieisalietoo/OpenPages/releases/tag/v0.5.0
 [0.4.0]: https://github.com/pieisalietoo/OpenPages/releases/tag/v0.4.0

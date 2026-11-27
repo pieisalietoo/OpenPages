@@ -1,4 +1,5 @@
 import type { Page } from './document'
+import { type FlowNode, layoutFlow, normalizeFlow } from './panel-flow'
 import { addPanelSection, type PanelSection, type Section } from './section'
 
 export type LayoutPresetId =
@@ -34,9 +35,7 @@ export function listLayoutPresets(): LayoutPresetInfo[] {
   return [...PRESETS]
 }
 
-type PageLike = Pick<Page, 'width' | 'height' | 'margins' | 'sections'> & {
-  panelFlowGutter?: number
-}
+type PageLike = Pick<Page, 'width' | 'height' | 'margins' | 'sections' | 'panelFlow'>
 
 function contentBox(page: PageLike) {
   const x = page.margins.left
@@ -46,38 +45,29 @@ function contentBox(page: PageLike) {
   return { x, y, width, height }
 }
 
+const newPanel = (page: PageLike) =>
+  addPanelSection(page, { x: 0, y: 0, width: 1, height: 1, borderStyle: 'ink' })
+const leaf = (panel: PanelSection): FlowNode => ({ kind: 'panel', panelId: panel.id, weight: 1 })
+
+/** `rows` tiers of `cols` panels: column[rows × row[cols × leaf]], all weights 1. */
 function addGrid(page: PageLike, rows: number, cols: number, gutter: number): PanelSection[] {
-  const box = contentBox(page)
-  const cellW = (box.width - gutter * (cols - 1)) / cols
-  const cellH = (box.height - gutter * (rows - 1)) / rows
   const created: PanelSection[] = []
-  for (let row = 0; row < rows; row += 1) {
-    for (let col = 0; col < cols; col += 1) {
-      created.push(
-        addPanelSection(page, {
-          x: box.x + col * (cellW + gutter),
-          y: box.y + row * (cellH + gutter),
-          width: cellW,
-          height: cellH,
-          borderStyle: 'ink',
-        }),
-      )
-    }
+  const tiers: FlowNode[] = []
+  for (let r = 0; r < rows; r += 1) {
+    const cells = Array.from({ length: cols }, () => newPanel(page))
+    created.push(...cells)
+    tiers.push({ kind: 'row', weight: 1, children: cells.map(leaf) })
   }
+  page.panelFlow = { gutter, root: { kind: 'column', weight: 1, children: tiers } }
   return created
 }
 
+/** The splash fills the flow; the inset floats in its corner, second in reading order. */
 function addSplashInset(page: PageLike, gutter: number): PanelSection[] {
   const box = contentBox(page)
   const insetW = box.width * 0.32
   const insetH = box.height * 0.28
-  const splash = addPanelSection(page, {
-    x: box.x,
-    y: box.y,
-    width: box.width,
-    height: box.height,
-    borderStyle: 'ink',
-  })
+  const splash = newPanel(page)
   const inset = addPanelSection(page, {
     x: box.x + box.width - insetW - gutter,
     y: box.y + box.height - insetH - gutter,
@@ -85,12 +75,13 @@ function addSplashInset(page: PageLike, gutter: number): PanelSection[] {
     height: insetH,
     borderStyle: 'double',
   })
+  page.panelFlow = { gutter, root: { kind: 'column', weight: 1, children: [leaf(splash)] } }
   return [splash, inset]
 }
 
 /**
- * Apply a layout preset to a page. Comic grids fill the margin box with panel sections.
- * By default existing sections are cleared first.
+ * Apply a layout preset to a page. Comic presets build the page's panel flow and lay it out
+ * in the margin box. By default existing sections (and the flow) are cleared first.
  */
 export function applyLayoutPreset(
   page: PageLike,
@@ -101,9 +92,9 @@ export function applyLayoutPreset(
     typeof options.gutter === 'number' && Number.isFinite(options.gutter)
       ? Math.max(0, options.gutter)
       : 12
-  const clear = options.clear !== false
-  if (clear) {
+  if (options.clear !== false) {
     page.sections.splice(0, page.sections.length)
+    delete page.panelFlow
   }
 
   let created: Section[] = []
@@ -121,7 +112,7 @@ export function applyLayoutPreset(
       created = addGrid(page, 3, 3, gutter)
       break
     case 'comic-widescreen':
-      created = addGrid(page, 1, 3, gutter)
+      created = addGrid(page, 3, 1, gutter)
       break
     case 'comic-splash-inset':
       created = addSplashInset(page, gutter)
@@ -131,13 +122,7 @@ export function applyLayoutPreset(
       throw new Error(`unknown layout preset: ${_exhaustive}`)
     }
   }
-  page.panelFlowGutter = gutter
-  let index = 0
-  for (const section of created) {
-    if (section.type === 'panel') {
-      section.readingIndex = index
-      index += 1
-    }
-  }
+  normalizeFlow(page)
+  layoutFlow(page)
   return created
 }

@@ -34,6 +34,7 @@ function textStub(id: string): Section {
     runaround: false,
     runaroundMargins: { left: 0, right: 0, top: 0, bottom: 0 },
     groupId: null,
+    parentId: null,
     backgroundColor: 'transparent',
     color: '#1a1a1a',
     borderColor: 'transparent',
@@ -59,7 +60,7 @@ describe('page setup + add + style tools', () => {
     })
     const bar = wrapper.get('[data-op-toolbar="document"]')
     const toolIds = bar.findAll('[data-op-tool]').map((el) => el.attributes('data-op-tool'))
-    expect(toolIds.slice(-3)).toEqual(['section.add', 'view.magnet', 'page.setup'])
+    expect(toolIds.slice(-4)).toEqual(['section.add', 'view.layers', 'view.magnet', 'page.setup'])
     expect(bar.find('[data-op-toolbar-grow]').exists()).toBe(true)
   })
 
@@ -139,6 +140,7 @@ describe('page setup + add + style tools', () => {
       runaround: false,
       runaroundMargins: { left: 0, right: 0, top: 0, bottom: 0 },
       groupId: null,
+      parentId: null,
       backgroundColor: 'transparent',
       color: '#1a1a1a',
       borderColor: '#1a1a1a',

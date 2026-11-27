@@ -1,160 +1,223 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import OpenPagesRenderer from '../src/components/OpenPagesRenderer.vue'
+import { resolveTemplate } from '../src/model/bindings'
 import { createDocument, parseDocument, serializeDocument } from '../src/model/document'
+import { addBlankPage } from '../src/model/pages'
 import {
-  addBalloonSection,
-  addBylineSection,
-  addFolioSection,
-  addPullQuoteSection,
   addRuleSection,
+  addSectionToPage,
+  duplicateSection,
+  type Section,
+  updateTextStyle,
 } from '../src/model/section'
 
-function firstPage(doc: ReturnType<typeof createDocument>) {
-  const page = doc.pages[0]
-  if (!page) throw new Error('expected a page')
-  return page
+const EXPECTED = {
+  balloon: {
+    fontFamily: "'Trebuchet MS', sans-serif",
+    fontSize: 14,
+    fontBold: false,
+    fontItalic: false,
+    lineHeight: 1.2,
+    textAlign: 'center',
+    verticalAlign: 'middle',
+  },
+  'pull-quote': {
+    fontFamily: 'Georgia, serif',
+    fontSize: 22,
+    fontBold: false,
+    fontItalic: true,
+    lineHeight: 1.25,
+    textAlign: 'center',
+    verticalAlign: 'middle',
+  },
+  byline: {
+    fontFamily: 'Arial, sans-serif',
+    fontSize: 12,
+    fontBold: true,
+    fontItalic: false,
+    lineHeight: 1.3,
+    textAlign: 'left',
+    verticalAlign: 'top',
+  },
+  folio: {
+    fontFamily: 'Arial, sans-serif',
+    fontSize: 11,
+    fontBold: false,
+    fontItalic: false,
+    lineHeight: 1.2,
+    textAlign: 'center',
+    verticalAlign: 'middle',
+  },
+} as const
+const COMMON = { fontUnderline: false, fontStrike: false, columnCount: 1, textFit: 'none' }
+const TYPES = Object.keys(EXPECTED) as Array<keyof typeof EXPECTED>
+
+function page() {
+  return createDocument({ title: 'B4' }).pages[0]
 }
 
-describe('B4 section types batch 2', () => {
-  it('adds balloon, pull-quote, byline, rule, and folio sections', () => {
-    const page = firstPage(createDocument({ title: 'B4' }))
-    const balloon = addBalloonSection(page, {
-      x: 40,
-      y: 40,
-      width: 160,
-      height: 80,
-      content: 'Hello!',
-      balloonStyle: 'speech',
-      tailX: 40,
-      tailY: 90,
-    })
-    const quote = addPullQuoteSection(page, {
-      x: 40,
-      y: 140,
-      width: 200,
-      height: 60,
-      content: 'A notable line',
-    })
-    const byline = addBylineSection(page, {
-      x: 40,
-      y: 220,
-      width: 180,
-      height: 24,
-      content: 'By Ada',
-    })
-    const rule = addRuleSection(page, {
-      x: 40,
-      y: 260,
-      width: 240,
-      height: 4,
-    })
-    const folio = addFolioSection(page, {
-      x: 40,
-      y: 280,
-      width: 40,
-      height: 20,
-      content: '1',
-    })
+/** A v2 section of `type` as stored before R7 (no typography fields). */
+function v2Section(type: string, extra: Record<string, unknown> = {}) {
+  return {
+    id: `s-${type}`,
+    type,
+    x: 0,
+    y: 0,
+    width: 100,
+    height: 50,
+    content: 'old',
+    ...extra,
+  }
+}
 
-    expect(balloon).toMatchObject({
-      type: 'balloon',
-      content: 'Hello!',
-      balloonStyle: 'speech',
-      tailX: 40,
-      tailY: 90,
-    })
-    expect(quote.type).toBe('pull-quote')
-    expect(byline.type).toBe('byline')
-    expect(rule.type).toBe('rule')
-    expect(folio).toMatchObject({ type: 'folio', content: '1' })
-    expect(page.sections).toHaveLength(5)
+function parseV2(sections: unknown[]): Section[] {
+  const doc = JSON.parse(serializeDocument(createDocument({ title: 'v2' })))
+  doc.schemaVersion = 2
+  doc.pages[0].sections = sections
+  const parsed = parseDocument(JSON.stringify(doc))
+  expect(parsed.schemaVersion).toBe(3)
+  return parsed.pages[0].sections
+}
+
+describe('R7.1 text-like model', () => {
+  it('new sections get the per-type typography defaults', () => {
+    const p = page()
+    for (const type of TYPES) {
+      const section = addSectionToPage(p, type)
+      expect([type, section]).toMatchObject([type, { ...EXPECTED[type], ...COMMON }])
+    }
   })
 
-  it('round-trips B4 section types', () => {
-    const doc = createDocument({ title: 'B4 mix' })
-    const page = firstPage(doc)
-    addBalloonSection(page, {
-      x: 0,
-      y: 0,
-      width: 10,
-      height: 10,
-      content: 'hi',
-      balloonStyle: 'thought',
-      tailX: 5,
-      tailY: 12,
+  it('a new balloon has a shape from its style; a new folio shows {{page}}', () => {
+    const p = page()
+    expect(addSectionToPage(p, 'balloon')).toMatchObject({ balloonShape: 'ellipse' })
+    expect(addSectionToPage(p, 'balloon', { balloonStyle: 'thought' })).toMatchObject({
+      balloonShape: 'cloud',
     })
-    addPullQuoteSection(page, { x: 0, y: 20, width: 10, height: 10, content: 'q' })
-    addBylineSection(page, { x: 0, y: 40, width: 10, height: 10, content: 'b' })
-    addRuleSection(page, { x: 0, y: 60, width: 10, height: 2 })
-    addFolioSection(page, { x: 0, y: 70, width: 10, height: 10, content: '2' })
+    expect(addSectionToPage(p, 'folio')).toMatchObject({ content: '{{page}}' })
+  })
 
-    const parsed = parseDocument(serializeDocument(doc))
-    expect(firstPage(parsed).sections.map((s) => s.type)).toEqual([
-      'balloon',
-      'pull-quote',
-      'byline',
-      'rule',
-      'folio',
+  it('v2 sections parse to v3 with per-type defaults; balloon shape from style', () => {
+    const sections = parseV2([
+      v2Section('balloon', { balloonStyle: 'speech', tailX: 1, tailY: 2 }),
+      v2Section('balloon', { id: 'b2', balloonStyle: 'thought', tailX: 1, tailY: 2 }),
+      v2Section('pull-quote'),
+      v2Section('byline'),
+      v2Section('folio'),
     ])
-    const balloon = firstPage(parsed).sections[0]
-    expect(balloon).toMatchObject({
-      type: 'balloon',
-      balloonStyle: 'thought',
-      tailX: 5,
-      tailY: 12,
+    expect(sections.map((s) => (s.type === 'balloon' ? s.balloonShape : null))).toEqual([
+      'ellipse',
+      'cloud',
+      null,
+      null,
+      null,
+    ])
+    for (const section of sections) {
+      const type = section.type as keyof typeof EXPECTED
+      expect([type, section]).toMatchObject([type, { ...EXPECTED[type], ...COMMON }])
+    }
+  })
+
+  it('stored typography and a valid balloonShape survive a round trip', () => {
+    const [balloon, quote] = parseV2([
+      v2Section('balloon', {
+        balloonStyle: 'speech',
+        balloonShape: 'rounded',
+        tailX: 1,
+        tailY: 2,
+        fontSize: 30,
+        textAlign: 'right',
+      }),
+      v2Section('pull-quote', { fontItalic: false, fontBold: true, verticalAlign: 'bottom' }),
+    ])
+    expect(balloon).toMatchObject({ balloonShape: 'rounded', fontSize: 30, textAlign: 'right' })
+    expect(quote).toMatchObject({ fontItalic: false, fontBold: true, verticalAlign: 'bottom' })
+    const again = parseDocument(
+      serializeDocument({
+        ...createDocument({ title: 'x' }),
+        pages: [{ ...page(), sections: [balloon, quote] }],
+      }),
+    ).pages[0].sections
+    expect(again).toEqual([balloon, quote])
+  })
+
+  it('updateTextStyle applies to each of the four types', () => {
+    const p = page()
+    for (const type of TYPES) {
+      const section = addSectionToPage(p, type)
+      expect(updateTextStyle(p, section.id, { fontSize: 40, textAlign: 'right' })).toBe(true)
+      expect([type, section]).toMatchObject([type, { fontSize: 40, textAlign: 'right' }])
+    }
+  })
+
+  it('duplicate keeps typography', () => {
+    const p = page()
+    const quote = addSectionToPage(p, 'pull-quote')
+    updateTextStyle(p, quote.id, { fontFamily: 'Arial, sans-serif', fontBold: true })
+    const copy = duplicateSection(p, quote.id)
+    expect(copy).toMatchObject({
+      fontFamily: 'Arial, sans-serif',
+      fontBold: true,
+      fontItalic: true,
     })
   })
 
-  it('renderer paints balloon chrome and other B4 types', () => {
-    const doc = createDocument({ title: 'B4 render' })
-    const page = firstPage(doc)
-    const balloon = addBalloonSection(page, {
-      x: 10,
-      y: 10,
-      width: 120,
-      height: 60,
-      content: 'Pow',
-      balloonStyle: 'speech',
-      tailX: 30,
-      tailY: 70,
-    })
-    const quote = addPullQuoteSection(page, {
-      x: 10,
-      y: 90,
-      width: 120,
-      height: 40,
-      content: 'Quote',
-    })
-    const byline = addBylineSection(page, {
-      x: 10,
-      y: 140,
-      width: 100,
-      height: 20,
-      content: 'Byline',
-    })
-    const rule = addRuleSection(page, { x: 10, y: 170, width: 100, height: 3 })
-    const folio = addFolioSection(page, {
-      x: 10,
-      y: 180,
-      width: 30,
-      height: 16,
-      content: '3',
-    })
+  it('resolveTemplate builtins win over data keys', () => {
+    expect(
+      resolveTemplate('{{page}}/{{pages}} {{x}}', { page: 'p', x: 'X' }, { page: '2', pages: '3' }),
+    ).toBe('2/3 X')
+  })
 
-    const wrapper = mount(OpenPagesRenderer, {
-      props: { document: doc, pageId: page.id },
-    })
+  it('rule stays a filled bar (not text-like)', () => {
+    const p = page()
+    const rule = addRuleSection(p, { x: 0, y: 0, width: 100, height: 3 })
+    const doc = createDocument({ title: 'r' })
+    doc.pages[0].sections.push(rule)
+    const wrapper = mount(OpenPagesRenderer, { props: { document: doc, pageId: doc.pages[0].id } })
+    const el = wrapper.get(`[data-op-section="${rule.id}"]`)
+    expect(el.classes()).toContain('op-section--rule')
+    expect(el.find('[data-op-line]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+})
 
-    expect(wrapper.get(`[data-op-section="${balloon.id}"]`).text()).toContain('Pow')
-    expect(wrapper.get(`[data-op-section="${balloon.id}"]`).attributes('data-balloon-style')).toBe(
-      'speech',
-    )
-    expect(wrapper.get(`[data-op-section="${quote.id}"]`).classes()).toContain(
-      'op-section--pull-quote',
-    )
-    expect(wrapper.get(`[data-op-section="${byline.id}"]`).text()).toContain('Byline')
-    expect(wrapper.get(`[data-op-section="${rule.id}"]`).classes()).toContain('op-section--rule')
-    expect(wrapper.get(`[data-op-section="${folio.id}"]`).text()).toContain('3')
+describe('R7.3 default typography renders', () => {
+  function render(type: 'pull-quote' | 'byline' | 'folio', pageAt = 0) {
+    const doc = createDocument({ title: 'R7.3' })
+    addBlankPage(doc, 0)
+    const p = doc.pages[pageAt]
+    const section = addSectionToPage(p, type, { width: 300, height: 80 })
+    const wrapper = mount(OpenPagesRenderer, { props: { document: doc, pageId: p.id } })
+    const line = wrapper.get(`[data-op-section="${section.id}"] [data-op-line]`)
+    return { wrapper, line, style: (line.element as HTMLElement).style }
+  }
+
+  it('pull-quote: Georgia italic, centred', () => {
+    const { wrapper, style } = render('pull-quote')
+    expect([style.fontFamily, style.fontStyle, style.fontWeight, style.textAlign]).toEqual([
+      'Georgia, serif',
+      'italic',
+      '400',
+      'center',
+    ])
+    wrapper.unmount()
+  })
+
+  it('byline: Arial bold, left', () => {
+    const { wrapper, style } = render('byline')
+    expect([style.fontFamily, style.fontStyle, style.fontWeight, style.textAlign]).toEqual([
+      'Arial, sans-serif',
+      'normal',
+      '700',
+      'left',
+    ])
+    wrapper.unmount()
+  })
+
+  it('a new folio shows its page number', () => {
+    const { wrapper, line } = render('folio', 1)
+    expect(line.text()).toBe('2')
+    wrapper.unmount()
   })
 })

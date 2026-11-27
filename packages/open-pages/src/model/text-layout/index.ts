@@ -46,6 +46,8 @@ export {
   layoutTextFrame,
 } from './layout'
 export {
+  type CachedMeasureFn,
+  createCachedMeasurer,
   createCanvasMeasurer,
   createFixedMeasurer,
   type MeasureFn,

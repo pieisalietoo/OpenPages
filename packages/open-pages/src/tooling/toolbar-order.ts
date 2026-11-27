@@ -27,6 +27,7 @@ export const DEFAULT_DOCUMENT_TOOLBAR: readonly ToolbarItemId[] = [
   'export.pdf',
   'sep',
   'section.add',
+  'view.layers',
   'view.magnet',
   'grow',
   'page.setup',

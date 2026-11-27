@@ -35,6 +35,7 @@ Thumbs.db
 .idea/
 
 # tdd-evidence/ is tracked (red.txt / green.txt). Do not ignore that folder.
-tdd-evidence/_*.tmp
-tdd-evidence/repro-dom.mjs
-tdd-evidence/_chrome-probe/
+# Only the root tdd-evidence/ is evidence; package-level copies are stray.
+packages/*/tdd-evidence/
+# Agent scratch space (probes, raw tool output, debug screenshots, spikes). Never committed.
+.scratch/
