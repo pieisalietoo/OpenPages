@@ -4,6 +4,8 @@ Embeddable Vue 3 layout engine for comics, newspapers, magazines, and similar pr
 
 **Stack:** Vue 3 · Tailwind CSS · Lucide icons · TypeScript · MIT
 
+**Live demo:** [pieisalietoo.github.io/OpenPages](https://pieisalietoo.github.io/OpenPages/)
+
 **Specs (host contract):** [specs/](./specs/README.md)
 
 ## Requirements

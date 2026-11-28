@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.1] - 2026-11-28
+
+### Added
+
+- Live demo on GitHub Pages: https://pieisalietoo.github.io/OpenPages/ (deployed on each version tag).
+
 ## [0.7.0] - 2026-11-25
 
 Documents are now saved as **schema v3**. `parseDocument` migrates v1 / v2 documents on load without moving anything on the page; save them to keep them at v3 (v2 readers cannot open v3). See the package README, "Document schema (v3)".
@@ -148,6 +154,7 @@ Documents are now saved as **schema v3**. `parseDocument` migrates v1 / v2 docum
 - Host chrome: fonts catalog, i18n (`en` / `it`), layout library, export hooks (print / PNG / PDF).
 - Published `dist` build: ESM bundle, compiled CSS, and TypeScript declarations.
 
+[0.7.1]: https://github.com/pieisalietoo/OpenPages/releases/tag/v0.7.1
 [0.7.0]: https://github.com/pieisalietoo/OpenPages/releases/tag/v0.7.0
 [0.6.0]: https://github.com/pieisalietoo/OpenPages/releases/tag/v0.6.0
 [0.5.0]: https://github.com/pieisalietoo/OpenPages/releases/tag/v0.5.0

@@ -7,7 +7,9 @@ import { defineConfig } from 'vite'
 const root = path.dirname(fileURLToPath(import.meta.url))
 const openPagesSrc = path.resolve(root, '../../packages/open-pages/src')
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
+  // GitHub Pages serves the demo under /OpenPages/ (pnpm build:pages).
+  base: mode === 'pages' ? '/OpenPages/' : '/',
   plugins: [vue(), tailwindcss()],
   resolve: {
     // Local DX: demo uses package sources (HMR), not dist.
@@ -26,4 +28,4 @@ export default defineConfig({
   optimizeDeps: {
     exclude: ['@openpages/vue'],
   },
-})
+}))
